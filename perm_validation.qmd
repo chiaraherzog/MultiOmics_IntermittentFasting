@@ -24,6 +24,8 @@ library(purrr)
 library(tidyr)
 library(ggplot2)
 library(future.apply)
+library(MultiAssayExperiment)
+library(patchwork)
 
 here::i_am("perm_validation.qmd")
 
@@ -84,7 +86,7 @@ design <- df %>% dplyr::select(subjectId, interventionId, visitId, age_at_consen
 
 ```{r sim_par}
 
-n_null_simulations <- 100
+n_null_simulations <- 500
 n_permutations <- 100
 alpha <- 0.05
 set.seed(134)
@@ -237,6 +239,7 @@ save(null_results, file = "out/perm_sim_m6.Rdata")
 ```{r}
 
 load("out/perm_sim_m6.Rdata")
+testing <- "visitIdM6"
 
 type1_error <- mean(
   null_results$empirical_p < alpha
@@ -264,7 +267,7 @@ p1 <- null_results %>%
     aes(empirical_p)
   )+
   geom_histogram(
-    bins=20
+    bins=25
   )+
   xlim(0,1)+
   labs(
@@ -294,6 +297,23 @@ summary_m6 <- tibble(
 
 
 ```
+
+```{r}
+
+p2 <- null_results %>%
+  ggplot(aes(sample = empirical_p)) +
+  geom_qq(distribution = qunif, size = 1.5) +
+  geom_qq_line(distribution = qunif, linetype = "dashed") +
+  labs(
+    x = "Theoretical quantiles (Uniform)",
+    y = "Observed quantiles (empirical permutation P value)",
+    title = "Term = visitIdM6"
+  ) +
+  theme_classic()
+
+
+```
+
 
 ### Underlying p-values (pooled)
 
@@ -343,6 +363,7 @@ save(null_results, file = "out/perm_sim_int.Rdata")
 ```{r}
 
 load("out/perm_sim_int.Rdata")
+testing <- "visitIdM6:interventionIdK"
 
 type1_error <- mean(
   null_results$empirical_p < alpha
@@ -365,12 +386,12 @@ Under the null, permutation p-values should approximately follow a uniform distr
 
 ```{r}
 
-p2 <- null_results %>%
+p3 <- null_results %>%
   ggplot(
     aes(empirical_p)
   )+
   geom_histogram(
-    bins=20
+    bins=25
   )+
   xlim(0,1)+
   labs(
@@ -400,6 +421,20 @@ summary_int <- tibble(
 
 
 ```
+```{r}
+p4 <- null_results %>%
+  ggplot(aes(sample = empirical_p)) +
+  geom_qq(distribution = qunif, size = 1.5) +
+  geom_qq_line(distribution = qunif, linetype = "dashed") +
+  labs(
+    x = "Theoretical quantiles (Uniform)",
+    y = "Observed quantiles (empirical permutation P value)",
+    title = "Term = visitIdM6:interventionIdK"
+  ) +
+  theme_classic()
+```
+
+
 
 ### Underlying p-values (pooled)
 
@@ -430,13 +465,13 @@ summary_table
 
 ```{r print.supplementary, eval = F}
 
-p <- p1 + p2
+p <- (p1 + p2) / (p3 + p4) + plot_annotation(tag_levels = "a")
 
 ggsave(p,
        filename = 'figures-png/val_perm.png',
        dpi = 600,
        width = 10,
-       height = 4,
+       height = 8,
        unit = 'in')
 ```
 
@@ -447,7 +482,7 @@ p1$data %>%
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
                    file = 'srcdata/s20_1.txt')
 
-p2$data %>%
+p3$data %>%
   mutate(row_id = row_number()) %>%
   unnest_wider(permuted_distribution, names_sep = "_") |> 
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
