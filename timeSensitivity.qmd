@@ -93,12 +93,20 @@ a <- ggvenn::ggvenn(list,stroke_size = 0.5, set_name_size = 4,
 ```
 
 ```{r sourcedata.s16a}
-all_items <- sort(unique(unlist(list)))
-mat <- sapply(list, function(s) as.integer(all_items %in% s))
-df <- data.frame(item = all_items, mat, check.names = FALSE)
+# one row per feature: data layer and dataset key (variable_name, as in the Supplementary Tables);
+# 1 = FDR-significant over time in that model
+sets <- list(`Time as factor` = cat, `Time as ordinal` = ord, `Time as continuous` = cont)
+df <- dplyr::bind_rows(lapply(sets, dplyr::select, assay, x)) |>
+  dplyr::distinct() |>
+  dplyr::arrange(assay, x)
+for (s in names(sets)) df[[s]] <- as.integer(paste0(df$assay, df$x) %in% list[[s]])
+stopifnot(nrow(df) == length(unique(unlist(list))))
 
-df |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = here::here('srcdata/s16a.txt'))
+df |>
+  dplyr::mutate(assay = sub("^Saliva microbiome", "Oral microbiome", sub("^Stool microbiome", "Gut microbiome", assay))) |>
+  dplyr::rename(variable_name = x) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s16a.txt'))
 ```
 
 ### c–d) Model 1: time as factor vs ordinal (estimates, P values)

@@ -388,8 +388,12 @@ dev.off()
 ```
 
 ```{r sourcedata.s20d}
+# x is "<data layer>_<dataset key>"; split as src/FDRcorr.R does (CLR layers first become ": clr")
 comp |>
-  dplyr::select(variable = x, visit, estimate_original, estimate_adjusted) |>
+  dplyr::mutate(x = gsub("_clr_", ": clr_", x)) |>
+  tidyr::separate(x, into = c("assay", "variable_name"), sep = "_", extra = "merge") |>
+  dplyr::mutate(assay = sub("^Saliva microbiome", "Oral microbiome", sub("^Stool microbiome", "Gut microbiome", assay))) |>
+  dplyr::select(assay, variable_name, visit, estimate_original, estimate_adjusted) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
               file = here('srcdata/s20d.txt'))
 ```

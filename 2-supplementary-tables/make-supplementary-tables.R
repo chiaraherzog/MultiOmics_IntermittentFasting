@@ -52,10 +52,24 @@ write_table <- function(number, slug, title, legend, sheets, dict) {
     dict
   )
   path <- file.path(out_dir, sprintf("Table_S%02d_%s.xlsx", number, slug))
+  sheets <- lapply(sheets, fix_labels)
   writexl::write_xlsx(c(list(README = readme), sheets), path = path)
   titles_log[[length(titles_log) + 1]] <<- list(number = number, title = title, legend = legend)
   cat(sprintf("Table S%02d -> %s (%s)\n", number, basename(path),
               paste(names(sheets), sapply(sheets, nrow), collapse = ", ")))
+}
+
+# Display labels that the atlas dictionary (src/vars.Rdata, not edited here) leaves as codes or with typos.
+# Applied to the display columns only; analysis keys (variable_name, measure1/2) stay as they are.
+display_fix <- c("ImmAge_gen" = "ImmuneAge",
+                 "ImmAge_gen_adj" = "ImmuneAge (age-adjusted)",
+                 "HLA_DR+ T helper cells" = "HLA-DR+ T helper cells")
+fix_labels <- function(df) {
+  for (cl in intersect(c("variable", "label1", "label2"), names(df))) {
+    hit <- df[[cl]] %in% names(display_fix)
+    df[[cl]][hit] <- unname(display_fix[df[[cl]][hit]])
+  }
+  df
 }
 
 dict <- function(...) { x <- c(...); tibble::tibble(column = names(x), description = unname(x)) }
@@ -187,14 +201,14 @@ dict_wilcoxon_paired <- dict(
   `p_*_fdr.corr` = "FDR-adjusted P value (within fdr_group)")
 
 write_table(2, "Wilcoxon_CompleteCase",
-  "Complete case analysis comparing baseline values to months 2, 4, and 6 (paired two-sided Wilcoxon tests) in individuals who completed the study.",
+  "Complete case analysis comparing baseline values to months 2, 4, and 6 (paired two-sided Wilcoxon test) in individuals who completed the study.",
   paste("Paired two-sided Wilcoxon tests of each follow-up visit against baseline, in all completers of the intermittent fasting arm.",
         leg_fdr, leg_trans, leg_dict),
   sheets = list(wilcoxon = fmt_wilcoxon(wilcoxon_tests[["overall"]])),
   dict = dict_wilcoxon_paired)
 
 write_table(3, "Wilcoxon_ComplianceComparison",
-  "Change-from-baseline comparison between the high and low compliance groups at months 2, 4, and 6 (unpaired two-sided Wilcoxon tests) in individuals who completed the study.",
+  "Comparison of changes from baseline in the high versus low compliance group (unpaired two-sided Wilcoxon test at months 2, 4, and 6) in individuals who completed the study.",
   # src/wilcoxon_tests.R tests high vs LOW only; medium-group means are reported but not tested
   paste("Unpaired two-sided Wilcoxon tests of change from baseline, high vs low compliance (the medium compliance group was not included in this test; its mean changes are shown for reference).",
         leg_comp, leg_fdr, leg_trans, leg_dict),
@@ -206,7 +220,7 @@ write_table(3, "Wilcoxon_ComplianceComparison",
     `p_*_fdr.corr` = "FDR-adjusted P value (within fdr_group)"))
 
 write_table(4, "Wilcoxon_InterventionGroups",
-  "Change-from-baseline comparison between the intervention groups (I versus K) at months 2, 4, and 6 (unpaired two-sided Wilcoxon tests) in highly compliant individuals.",
+  "Comparison of changes from baseline in the I versus K study arm, within highly compliant individuals (unpaired two-sided Wilcoxon test at months 2, 4, and 6).",
   paste("Unpaired two-sided Wilcoxon tests of change from baseline, intervention group I (intermittent fasting) vs K (intermittent fasting + MCT supplement), restricted to highly compliant individuals.",
         leg_comp, leg_fdr, leg_trans, leg_dict),
   sheets = list(wilcoxon = fmt_wilcoxon(wilcoxon_tests[["I versus K"]])),
@@ -217,7 +231,7 @@ write_table(4, "Wilcoxon_InterventionGroups",
     `p_*_fdr.corr` = "FDR-adjusted P value (within fdr_group)"))
 
 write_table(5, "Wilcoxon_PerProtocol",
-  "Per-protocol analysis comparing baseline values to months 2, 4, and 6 (paired two-sided Wilcoxon tests) in highly compliant individuals.",
+  "Per-protocol analysis comparing baseline values to months 2, 4, and 6 (paired two-sided Wilcoxon test) in highly compliant individuals who completed the study.",
   paste("Paired two-sided Wilcoxon tests of each follow-up visit against baseline, restricted to highly compliant individuals.",
         leg_comp, leg_fdr, leg_trans, leg_dict),
   sheets = list(wilcoxon = fmt_wilcoxon(wilcoxon_tests[["high compliance only"]])),
@@ -294,14 +308,14 @@ dict_perm <- c(`*_perm` = "Empirical P value of the corresponding visit (or visi
 dict_perm_int <- c(`p_M*_x_group_K_perm` = "Empirical P value of the visit x group interaction from permutation testing, randomly re-assigning intervention-group labels to participants (see Methods)")
 
 write_table(6, "LMM_Model1_Time",
-  "Linear mixed-effects analysis of the effect of time (Model 1, time model), comparing baseline values to months 2, 4, and 6 and adjusting for age and BMI at consent.",
+  "Linear mixed-effects analysis of the effect of time (Model 1, time model) comparing baseline values to months 2, 4, and 6, adjusting for age and BMI at consent, fitted on all available data from all participants, including interim measurements from participants who later discontinued.",
   paste("Model 1 (time model): value ~ visit + age at consent + BMI at consent + (1|participant), fitted on normalised values.",
         leg_models, leg_fdr, leg_trans, leg_dict),
   sheets = list(lmm = fmt_lmm(lmm$`Minimal model`)),
   dict = dict_lmm(dict_perm))
 
 write_table(7, "LMM_Model2_ComplianceInteraction",
-  "Linear mixed-effects analysis of the time x compliance interaction (Model 2, compliance model), adjusting for age and BMI at consent.",
+  "Linear mixed-effects analysis of the interaction of time and compliance (Model 2, compliance model), adjusting for age and BMI at consent, fitted on all available data from all participants, including interim measurements from participants who later discontinued.",
   paste("Model 2 (compliance model): Model 1 plus visit x compliance interaction (reference: low compliance).",
         leg_comp, leg_models, leg_fdr, leg_trans, leg_dict),
   sheets = list(lmm = fmt_lmm(lmm$`Basic model with BMI`)),
@@ -310,7 +324,7 @@ write_table(7, "LMM_Model2_ComplianceInteraction",
     dict_perm)))
 
 write_table(8, "LMM_Model3_SupplementInteraction",
-  "Per-protocol analysis of the time x intervention-group (I versus K) interaction (Model 3, supplement model) in highly compliant individuals, adjusting for age and BMI at consent.",
+  "Linear mixed-effects analysis of the interaction between time and study group (I versus K; Model 3, supplement model) in highly compliant individuals (months 2, 4, and 6).",
   paste("Model 3 (supplement model): Model 1 plus visit x intervention-group interaction (reference: group I), restricted to highly compliant individuals.",
         "Permutation P values for the interaction terms were obtained by randomly re-assigning intervention-group labels to participants (100 permutations).",
         leg_models, leg_fdr, leg_trans, leg_dict),
@@ -320,7 +334,7 @@ write_table(8, "LMM_Model3_SupplementInteraction",
     dict_perm_int)))
 
 write_table(9, "LMM_Model7a_Menopause",
-  "Association of menopausal status with feature levels in highly compliant individuals (Model 7a, menopause model; linear mixed-effects models adjusting for age and BMI at consent, time, and intervention group).",
+  "Association of menopausal status with feature levels in highly compliant individuals (Model 7a, menopause model).",
   paste("Model 7a (menopause model): Model 1 plus menopausal status and intervention group as fixed effects, restricted to highly compliant individuals.",
         leg_fdr, leg_trans, leg_dict),
   sheets = list(lmm = fmt_lmm(lmm$`Menopause general`)),
@@ -328,7 +342,7 @@ write_table(9, "LMM_Model7a_Menopause",
                     `estimate_group_K` = "Intervention-group covariate (K vs I; code term interventionIdK)")))
 
 write_table(10, "LMM_Model7b_MenopauseInteraction",
-  "Modulation of intervention effects by menopausal status (time x menopause interaction; Model 7b, menopause interaction model) in highly compliant individuals, adjusting for age and BMI at consent and intervention group.",
+  "Modulation of intervention effects by menopausal status (Model 7b, menopause interaction model) in highly compliant individuals.",
   paste("Model 7b (menopause interaction model): the model of Table S9 plus visit x menopausal-status interaction terms.",
         leg_fdr, leg_trans, leg_dict),
   sheets = list(lmm = fmt_lmm(lmm$`Menopause interaction`)),
@@ -367,7 +381,7 @@ s11 <- s11_raw |>
   assert_harmonised(c("assay", "variable"))
 
 write_table(11, "LMM_Model4_DeltaBMI",
-  "Association of six-month BMI change with feature trajectories (Model 4, ∆BMI-adjusted model).",
+  "Modulation of changes by change in BMI (Model 4, ∆BMI-adjusted model).",
   paste("Model 4 (∆BMI-adjusted model): Model 2 (compliance model) plus change in BMI (dbmi) as an additional fixed effect; the table reports the BMI-change term.",
         leg_models, leg_fdr, leg_trans, leg_dict),
   sheets = list(lmm = s11),
@@ -402,7 +416,7 @@ s12 <- df2 |>
   assert_harmonised(c("assay", "variable"))
 
 write_table(12, "LM_Model5_BaselinePredictors_BMIChange",
-  "Association of baseline feature levels with BMI change over the intervention (Model 5, baseline-predictor model; linear regression adjusting for age, BMI at consent, intervention group, and compliance rate).",
+  "Association of baseline features with change in BMI over the intervention (Model 5, baseline-predictor model).",
   paste("Model 5 (baseline-predictor model): per-feature linear regression of six-month BMI change on the baseline feature value (dbmi ~ baseline feature + age at consent + BMI at consent + intervention group + compliance rate); where the feature is baseline BMI itself, BMI at consent is omitted from the adjustment set to avoid collinearity. As dbmi requires the month-6 measurement, only participants with BMI available at baseline and month 6 (n=94) are included.",
         "ASV-level microbiome values are CLR-transformed.", leg_fdr, leg_dict),
   sheets = list(regression = s12),
@@ -423,7 +437,7 @@ s13 <- corr |>
   assert_harmonised(c("assay_lab1", "assay_lab2"))
 
 write_table(13, "RepeatedMeasures_Correlations",
-  "Repeated measures correlations between features across visits (FDR-adjusted P < 0.05).",
+  "Repeated measures correlations between features across visits (FDR-adjusted P values <0.05).",
   # describes the filters in helper-rmcorr.qmd (corr object): cross-layer pairs only,
   # padj_v2 < 0.05, sign(raw r) == sign(change r), ImmuneAge-cytometry pairs dropped
   paste("Repeated measures correlation (rmcorr) between pairs of features from different data layers,",
@@ -454,7 +468,7 @@ s14 <- ImmAge_gen_coef |>
   normalise_layers("assay")
 
 write_table(14, "ImmuneAge_Coefficients",
-  "ImmuneAge model coefficients.",
+  "ImmuneAge coefficients.",
   paste("Lasso coefficients of the ImmuneAge model (see Methods). Only populations with non-zero coefficients are listed.", leg_dict),
   sheets = list(coefficients = s14),
   dict = dict(

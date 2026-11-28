@@ -1,0 +1,397 @@
+---
+title: "Checks for the text (Nov 2026 revision)"
+format:
+  html:
+    toc: true
+    code-fold: true
+---
+
+Numbers behind four points in the Results/Discussion: the WID-general-clock increase, the intima-media thickness (IMT) increase, immune populations that shift against their age association while ImmuneAge rises, and the "transient"/"partially reversible" wording for ImmuneAge.
+
+The page only reads: `data/data_raw.Rdata`, `data/data_normalized.Rdata`, the final Supplementary Tables (`SupplementaryTables-nov2026/`), `out/ImmAge_gen_coef.Rdata`, `out/corrAgeBaseline.R`, and two upstream pheno tables (methylation sample sheet, vascular sonography by carotid segment). Nothing is written.
+
+Conventions: "completers" = intervention participants (I, K) without a dropout date; changes are paired (same participant, visit minus M0). Model 1/2 estimates are on the `data_normalized` scale; `to_raw_units()` converts them back (the normalised values are a linear rescaling of the raw values for every feature used here).
+
+# Setup
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r libs}
+here::i_am("text-checks-nov2026.qmd")
+library(here)
+library(dplyr)
+library(tidyr)
+suppressPackageStartupMessages(library(MultiAssayExperiment))
+
+pheno_path <- "~/Library/CloudStorage/Dropbox-EUTOPSTeam/Chiara Herzog/data/tirolgesund/pheno"
+
+load(here("data/data_raw.Rdata")); raw <- data
+load(here("data/data_normalized.Rdata")); nrm <- data
+rm(data)
+
+# final Supplementary Tables (sheet 2 holds the table; sheet 1 is the README)
+st <- function(file) readxl::read_excel(here("SupplementaryTables-nov2026", file), sheet = 2)
+S2 <- st("Table_S02_Wilcoxon_CompleteCase.xlsx")          # completers, mean change vs M0
+S3 <- st("Table_S03_Wilcoxon_ComplianceComparison.xlsx")  # high vs low compliance
+S5 <- st("Table_S05_Wilcoxon_PerProtocol.xlsx")           # high compliance, mean change vs M0
+S6 <- st("Table_S06_LMM_Model1_Time.xlsx")                # Model 1
+S7 <- st("Table_S07_LMM_Model2_ComplianceInteraction.xlsx") # Model 2
+
+visits <- c("M0", "M2", "M4", "M6")
+```
+
+```{r functions}
+# one feature from one assay, long format with participant info (intervention participants, M0-M6)
+get_feature <- function(mae, assay, feature) {
+  x <- assay(mae[[assay]])[feature, ]
+  cd <- as.data.frame(colData(mae))
+  sm <- as.data.frame(sampleMap(mae)) |> dplyr::filter(assay == !!assay)
+  tibble::tibble(primary = sm$primary[match(names(x), sm$colname)], value = as.numeric(x)) |>
+    dplyr::left_join(tibble::rownames_to_column(cd, "primary") |>
+                       dplyr::select(primary, subjectId, visitId, interventionId, compliance, age_at_consent, dropout_date),
+                     by = "primary") |>
+    dplyr::filter(interventionId %in% c("I", "K"), visitId %in% visits)
+}
+
+# paired change vs M0 per participant
+paired_change <- function(d) {
+  d |>
+    dplyr::select(subjectId, visitId, compliance, dropout_date, value) |>
+    tidyr::pivot_wider(names_from = visitId, values_from = value) |>
+    tidyr::pivot_longer(any_of(c("M2", "M4", "M6")), names_to = "visit", values_to = "follow_up") |>
+    dplyr::mutate(change = follow_up - M0) |>
+    dplyr::filter(!is.na(change))
+}
+
+# mean change by visit (and optionally group), with a paired two-sided Wilcoxon P (unadjusted)
+summarise_change <- function(ch, ...) {
+  ch |>
+    dplyr::group_by(..., visit) |>
+    dplyr::summarise(n = dplyr::n(), mean = mean(change), sd = sd(change), median = median(change),
+                     pct_increase = 100 * mean(change > 0),
+                     p_wilcoxon = if (dplyr::n() > 2) wilcox.test(change)$p.value else NA_real_,
+                     .groups = "drop")
+}
+
+# Model 1/2 estimates are on the data_normalized scale, a linear rescaling of the raw values;
+# returns the factor that converts an estimate back to raw units
+to_raw_units <- function(assay, feature) {
+  r <- assay(raw[[assay]])[feature, ]; n <- assay(nrm[[assay]])[feature, ]
+  id <- intersect(names(r), names(n)); ok <- !is.na(r[id]) & !is.na(n[id])
+  fit <- lm(n[id][ok] ~ r[id][ok])
+  stopifnot(summary(fit)$r.squared > 0.9999) # really linear
+  1 / unname(coef(fit)[2])
+}
+
+rows <- function(tab, features, groups = NULL) {
+  tab |> dplyr::filter(variable_name %in% features, is.null(groups) | fdr_group %in% groups)
+}
+```
+
+# 1. WID-general-clock
+
+Text (Results, epigenetics): "The WID-general-clock also increased (FDR-corrected; Fig. 3c), with a larger increase in highly compliant individuals". The significant result is the **buccal** clock, `index_general_age_adj`.
+
+## 1a. What the adjusted clock is
+
+Upstream (`tg-data-prep/prep-scripts/12-mae/1-generate-mae.R`, `adjust_age_ic()`; the helper itself is not on this machine), buccal and cervical clocks are adjusted for age and immune cell proportion (`ic`). Refitting that adjustment shows which age it uses.
+
+```{r clock.definition}
+load(file.path(pheno_path, "methylation_pheno_params.Rdata")) # object: pheno (methylation sample sheet)
+b <- subset(pheno, sampletype == "buccal")
+b$adj <- assay(raw[["Composite methylation scores: buccal"]])["index_general_age_adj", ][b$sampleId]
+
+# `age` in the sample sheet is age at sampling (it rises by 0.5 years from M0 to M6 within a participant)
+summary(tapply(b$age[b$interventionId != "S"], b$subjectId[b$interventionId != "S"], function(a) diff(range(a))))
+
+# adjustment = residual from a fit on baseline samples (all study arms)
+fit_clock <- lm(index_general_age ~ age + ic, data = subset(b, visitId == "M0"))
+res <- b$index_general_age - predict(fit_clock, newdata = b)
+c(max_abs_difference_to_adj = max(abs(res - b$adj), na.rm = TRUE))
+coef(fit_clock)
+
+# expected rise of the raw clock from 6 months of ageing alone (baseline slope x 0.5 years)
+c(expected_raw_rise_6mo = unname(coef(fit_clock)["age"]) * 0.5)
+```
+
+## 1b. Size of the increase, in years
+
+```{r clock.changes}
+clock <- tibble::tribble(
+  ~tissue,    ~assay,                                    ~feature,
+  "buccal",   "Composite methylation scores: buccal",   "index_general_age_adj",
+  "buccal",   "Composite methylation scores: buccal",   "index_general_age",
+  "cervical", "Composite methylation scores: cervical", "index_general_age_adj",
+  "cervical", "Composite methylation scores: cervical", "index_general_age",
+  "blood",    "Composite methylation scores: blood",    "index_general_age")
+
+clock_changes <- purrr::pmap_dfr(clock, function(tissue, assay, feature) {
+  ch <- get_feature(raw, assay, feature) |> paired_change() |> dplyr::filter(is.na(dropout_date))
+  dplyr::bind_rows(summarise_change(ch) |> dplyr::mutate(group = "completers"),
+                   summarise_change(dplyr::filter(ch, compliance == "high")) |> dplyr::mutate(group = "high compliance")) |>
+    dplyr::mutate(tissue = tissue, feature = feature, .before = 1)
+})
+clock_changes |> dplyr::filter(visit == "M6") |> dplyr::select(-visit) |> print(width = Inf)
+
+# Model 1 (adjusts for age and BMI at consent), M6 estimate in years
+purrr::pmap_dfr(clock, function(tissue, assay, feature) {
+  r <- S6 |> dplyr::filter(variable_name == feature, fdr_group == paste(tissue, "methylation"))
+  if (nrow(r) == 0) return(NULL) # raw buccal/cervical clocks are not modelled (only the adjusted ones)
+  tibble::tibble(tissue, feature, M2_years = r$estimate_M2 * to_raw_units(assay, feature),
+                 M6_years = r$estimate_M6 * to_raw_units(assay, feature), p_M6 = r$p_M6, fdr_M6 = r$p_M6_fdr.corr, perm_M6 = r$p_M6_perm)
+}) |> print(width = Inf)
+```
+
+## 1c. Other buccal age clocks (adjusted), for consistency
+
+```{r clock.other}
+age_clocks <- c("index_general_age_adj", "index_epithelial_age_adj", "index_immune_age_adj", "horvath_adj", "hannum_adj",
+                "PhenoAge_adj", "DunedinPACE_adj", "DNAmGrimAgeV2_adj", "AgeAccelGrimV2_adj", "CausAge_adj", "DamAge_adj",
+                "AdaptAge_adj", "pcgtage_adj")
+dplyr::left_join(
+  S2 |> dplyr::filter(fdr_group == "buccal methylation", variable_name %in% age_clocks) |>
+    dplyr::select(variable_name, variable, mean_baseline, sd_baseline, M6_change_completers = M6, fdr_M6_completers = p_M6_fdr.corr),
+  S5 |> dplyr::filter(fdr_group == "buccal methylation", variable_name %in% age_clocks) |>
+    dplyr::select(variable_name, M6_change_high = M6, fdr_M6_high = p_M6_fdr.corr),
+  by = "variable_name") |> print(width = Inf)
+```
+
+## 1d. Array batches by visit
+
+A visit-specific batch would shift clocks. Buccal arrays by batch and visit, and how many participants have all their buccal samples on one plate:
+
+```{r clock.batch}
+bi <- subset(pheno, sampletype == "buccal" & interventionId != "S")
+table(bi$visitId, bi$batch)
+c(share_participants_one_plate = mean(tapply(bi$plate, bi$subjectId, function(p) length(unique(p)) == 1)))
+```
+
+# 2. Intima-media thickness
+
+Text: "intima-media thickness showed a modest increase (0.07 mm), which did not differ significantly between high and low compliance groups (0.06 vs. 0.10 mm, P value=0.31, Supplementary Tables 2, 3)."
+
+## 2a. Reported statistics
+
+```{r imt.tables}
+dplyr::bind_rows(
+  rows(S2, "imt_mean") |> dplyr::transmute(table = "S2 completers", mean_baseline, sd_baseline, M6, sd_M6, p_M6, fdr_M6 = p_M6_fdr.corr),
+  rows(S5, "imt_mean") |> dplyr::transmute(table = "S5 high compliance", M6, sd_M6, p_M6, fdr_M6 = p_M6_fdr.corr)) |> print(width = Inf)
+rows(S3, "imt_mean") |> dplyr::select(M6_low, M6_medium, M6_high, p_M6, p_M6_fdr.corr) |> print(width = Inf)
+
+k_imt <- to_raw_units("Vascular and body sonography", "imt_mean")
+rows(S6, "imt_mean") |> dplyr::transmute(model = "Model 1", M6_mm = estimate_M6 * k_imt, p_M6, fdr_M6 = p_M6_fdr.corr, perm_M6 = p_M6_perm)
+rows(S7, "imt_mean") |> dplyr::transmute(model = "Model 2", M6_low_mm = estimate_M6 * k_imt,
+                                         M6_x_high_mm = estimate_M6_x_high_compliance * k_imt, p_M6_x_high_compliance,
+                                         M6_x_medium_mm = estimate_M6_x_medium_compliance * k_imt, p_M6_x_medium_compliance)
+```
+
+## 2b. Per participant and per carotid segment
+
+`imt_mean` is the mean over eight segments (common carotid proximal and distal, bulb, internal carotid; left and right). Progression rates in the literature mostly refer to the common carotid artery (CCA).
+
+```{r imt.segments}
+load(file.path(pheno_path, "vascular_sonography.Rdata")) # object: vascular_sonography (one row per participant and visit)
+seg_cols <- c("imtaccpr", "imtaccpl", "imtaccdr", "imtaccdl", "imtbcr", "imtbcl", "imtacir", "imtacil")
+vs <- vascular_sonography |>
+  dplyr::filter(interventionId %in% c("I", "K"), visitId %in% c("M0", "M6")) |>
+  dplyr::mutate(imt_all = rowMeans(dplyr::across(all_of(seg_cols)), na.rm = TRUE),
+                imt_cca = rowMeans(dplyr::across(c(imtaccpr, imtaccpl, imtaccdr, imtaccdl)), na.rm = TRUE))
+
+# check: the mean over the eight segments reproduces imt_mean in the analysis data
+chk <- get_feature(raw, "Vascular and body sonography", "imt_mean") |>
+  dplyr::inner_join(dplyr::select(vs, subjectId, visitId, imt_all), by = c("subjectId", "visitId"))
+c(max_abs_difference = max(abs(chk$value - chk$imt_all), na.rm = TRUE))
+
+completers <- as.data.frame(colData(raw)) |>
+  dplyr::filter(interventionId %in% c("I", "K"), is.na(dropout_date)) |> dplyr::distinct(subjectId, compliance)
+
+seg_change <- vs |>
+  dplyr::select(subjectId, visitId, all_of(seg_cols), imt_all, imt_cca) |>
+  tidyr::pivot_longer(-c(subjectId, visitId), names_to = "segment") |>
+  tidyr::pivot_wider(names_from = visitId, values_from = value) |>
+  dplyr::mutate(change = M6 - M0) |>
+  dplyr::filter(!is.na(change), subjectId %in% completers$subjectId)
+
+seg_change |>
+  dplyr::group_by(segment) |>
+  dplyr::summarise(n = dplyr::n(), mean_M0 = mean(M0), mean_change = mean(change), sd_change = sd(change),
+                   pct_increase = 100 * mean(change > 0), p_wilcoxon = wilcox.test(change)$p.value, .groups = "drop") |>
+  dplyr::arrange(factor(segment, levels = c("imt_all", "imt_cca", seg_cols))) |> print(width = Inf)
+```
+
+## 2c. How large is measurement noise?
+
+No repeat scans at the same visit, so the left-right difference at the same visit gives a rough upper bound on single-measurement noise (it also contains true side differences).
+
+```{r imt.noise}
+lr <- vs |>
+  dplyr::filter(subjectId %in% completers$subjectId) |>
+  dplyr::mutate(cca_right = (imtaccpr + imtaccdr) / 2, cca_left = (imtaccpl + imtaccdl) / 2,
+                d_left_right = cca_right - cca_left)
+c(sd_left_right_difference_M0 = sd(lr$d_left_right[lr$visitId == "M0"], na.rm = TRUE),
+  # if left and right were two measurements of the same wall, one measurement would have SD = sd(diff) / sqrt(2)
+  implied_single_measurement_sd = sd(lr$d_left_right[lr$visitId == "M0"], na.rm = TRUE) / sqrt(2),
+  sd_of_6mo_change_cca = sd(seg_change$change[seg_change$segment == "imt_cca"]))
+
+# Is the rise uniform (everyone shifted) or driven by a subset? Change vs baseline value (regression to the mean shows as a negative slope)
+cca <- dplyr::filter(seg_change, segment == "imt_cca")
+summary(lm(change ~ M0, data = cca))$coefficients
+```
+
+# 3. Immune populations shifting against their age association while ImmuneAge rises
+
+Text (Results, immune): "As expected, many immune populations correlated with age at baseline, and some shifted in the opposite direction after fasting. [...] ImmuneAge unexpectedly increased significantly after two months of fasting".
+
+## 3a. Direction of change relative to the baseline age association
+
+Immune cell populations (white blood cell and T cell staining), Model 1 time effects (FDR < 0.05) and their baseline correlation with age (P < 0.05, `out/corrAgeBaseline.R`). "Older direction" = the population moved the way it differs with higher age.
+
+```{r immune.direction}
+load(here("out/corrAgeBaseline.R")) # object: corr (rowname = "<assay>_<feature>", cor, p)
+pop_assays <- c("Flow cytometry: white blood cell staining", "Flow cytometry: T cell staining")
+
+imm <- S6 |>
+  dplyr::filter(assay %in% pop_assays) |>
+  dplyr::mutate(rowname = paste0(assay, "_", variable_name)) |>
+  dplyr::left_join(corr, by = "rowname") |>
+  dplyr::rename(age_cor = cor, age_p = p)
+
+direction <- imm |>
+  dplyr::select(variable, age_cor, age_p, dplyr::matches("^estimate_M[246]$"), dplyr::matches("^p_M[246]_fdr.corr$")) |>
+  tidyr::pivot_longer(-c(variable, age_cor, age_p), names_to = c(".value", "visit"),
+                      names_pattern = "^(estimate|p)_(M[246]).*") |>
+  dplyr::rename(fdr = p) |>
+  dplyr::mutate(changed = fdr < 0.05, age_assoc = age_p < 0.05,
+                direction = dplyr::case_when(!changed ~ "no FDR change",
+                                             !age_assoc ~ "changed, no age association",
+                                             sign(estimate) == sign(age_cor) ~ "older direction",
+                                             TRUE ~ "younger direction"))
+
+with(direction, table(visit, direction))
+
+# the populations behind the counts
+direction |> dplyr::filter(direction %in% c("older direction", "younger direction")) |>
+  dplyr::arrange(visit, direction, fdr) |> print(n = Inf, width = Inf)
+```
+
+## 3b. What drives the ImmuneAge increase
+
+ImmuneAge = intercept + sum of coefficient x raw population percentage (16 populations, `src/trainImmAge_all.R`). A change in ImmuneAge therefore splits exactly into one contribution per population: coefficient x mean change of that population.
+
+```{r immune.decomposition}
+load(here("out/ImmAge_gen_coef.Rdata")) # object: ImmAge_gen_coef (name, s1)
+load(here("src/populations_names_annotated.Rdata")) # object: populations (name, `population name`, ...)
+
+pop_values <- purrr::map_dfr(pop_assays, function(a) {
+  m <- assay(raw[[a]]); keep <- intersect(ImmAge_gen_coef$name, rownames(m))
+  purrr::map_dfr(keep, function(f) get_feature(raw, a, f) |> dplyr::mutate(name = f, assay = a))
+})
+stopifnot(setequal(unique(pop_values$name), ImmAge_gen_coef$name))
+
+pop_change <- pop_values |>
+  dplyr::filter(is.na(dropout_date)) |>
+  dplyr::group_by(name, assay) |>
+  dplyr::group_modify(~ paired_change(.x)) |>
+  dplyr::ungroup() |>
+  # participants with all 16 populations at M0 and the visit, so the contributions add up to the ImmuneAge change
+  dplyr::group_by(subjectId, visit) |> dplyr::filter(dplyr::n() == nrow(ImmAge_gen_coef)) |> dplyr::ungroup()
+
+decompose <- function(pc) {
+  pc |>
+    dplyr::group_by(name, assay, visit) |>
+    dplyr::summarise(n = dplyr::n(), mean_change_pct = mean(change), .groups = "drop") |>
+    dplyr::left_join(ImmAge_gen_coef, by = "name") |>
+    dplyr::mutate(contribution_years = s1 * mean_change_pct,
+                  rowname = paste0(assay, "_", name)) |>
+    dplyr::left_join(dplyr::transmute(corr, rowname, age_cor = cor, age_p = p), by = "rowname") |>
+    dplyr::left_join(dplyr::select(populations, name, population = `population name`), by = "name") |>
+    dplyr::select(visit, population, coefficient = s1, mean_change_pct, contribution_years, age_cor, age_p, n)
+}
+
+dec_all  <- decompose(pop_change)
+dec_high <- decompose(dplyr::filter(pop_change, compliance == "high"))
+
+# totals: the sum of contributions is the mean ImmuneAge change over these participants
+dplyr::bind_rows(dec_all |> dplyr::mutate(group = "completers"), dec_high |> dplyr::mutate(group = "high compliance")) |>
+  dplyr::group_by(group, visit) |>
+  dplyr::summarise(immuneage_change_years = sum(contribution_years),
+                   from_older_direction = sum(contribution_years[contribution_years > 0]),
+                   from_younger_direction = sum(contribution_years[contribution_years < 0]), .groups = "drop")
+
+# per population (completers), largest contributions first
+dec_all |> dplyr::arrange(visit, dplyr::desc(abs(contribution_years))) |> print(n = Inf, width = Inf)
+```
+
+## 3c. Expected rise from ageing alone
+
+ImmuneAge is not age-adjusted. Its baseline slope on age, times the time elapsed, is the rise expected from ageing.
+
+```{r immune.ageing}
+ia <- get_feature(raw, "Immune age: general", "ImmAge_gen")
+slope <- unname(coef(lm(value ~ age_at_consent, data = dplyr::filter(ia, visitId == "M0")))[2])
+c(baseline_slope_years_per_year = slope, expected_M2 = slope * 2 / 12, expected_M4 = slope * 4 / 12, expected_M6 = slope * 6 / 12)
+```
+
+# 4. "Transient" / "partially reversible"
+
+Heading: "Immune age increases during intermittent fasting and is partially reversible"; abstract: "dynamic, partially reversible shifts"; Results: "In individuals with low or medium compliance, ImmuneAge values returned to baseline by month 6 (Fig. 4c), suggesting reversibility."
+
+## 4a. ImmuneAge by compliance group
+
+```{r reversibility.immuneage}
+ia_change <- ia |> paired_change() |> dplyr::filter(is.na(dropout_date))
+dplyr::bind_rows(summarise_change(ia_change) |> dplyr::mutate(compliance = "all completers"),
+                 summarise_change(ia_change, compliance)) |>
+  dplyr::mutate(compliance = factor(compliance, levels = c("all completers", "high", "medium", "low"))) |>
+  dplyr::arrange(compliance, visit) |> print(n = Inf, width = Inf)
+
+# trajectory: change between consecutive visits (M0->M2, M2->M4, M4->M6), paired, completers
+steps <- ia |>
+  dplyr::filter(is.na(dropout_date)) |>
+  dplyr::select(subjectId, compliance, visitId, value) |>
+  tidyr::pivot_wider(names_from = visitId, values_from = value) |>
+  dplyr::mutate(`M0->M2` = M2 - M0, `M2->M4` = M4 - M2, `M4->M6` = M6 - M4) |>
+  tidyr::pivot_longer(c(`M0->M2`, `M2->M4`, `M4->M6`), names_to = "visit", values_to = "change") |>
+  dplyr::filter(!is.na(change))
+dplyr::bind_rows(summarise_change(steps) |> dplyr::mutate(compliance = "all completers"),
+                 summarise_change(dplyr::filter(steps, compliance == "high")) |> dplyr::mutate(compliance = "high"),
+                 summarise_change(dplyr::filter(steps, compliance != "high")) |> dplyr::mutate(compliance = "medium + low")) |>
+  print(n = Inf, width = Inf)
+
+# reported: S2 (completers), S5 (high), S3 (high vs low), Model 1 and 2 (in years)
+k_ia <- to_raw_units("Immune age: general", "ImmAge_gen")
+rows(S2, "ImmAge_gen") |> dplyr::select(M2, M4, M6, dplyr::ends_with("fdr.corr"))
+rows(S5, "ImmAge_gen") |> dplyr::select(M2, M4, M6, dplyr::ends_with("fdr.corr"))
+rows(S3, "ImmAge_gen") |> dplyr::select(M6_low, M6_medium, M6_high, p_M6, p_M6_fdr.corr)
+rows(S6, "ImmAge_gen") |> dplyr::transmute(M2_years = estimate_M2 * k_ia, M4_years = estimate_M4 * k_ia, M6_years = estimate_M6 * k_ia,
+                                           p_M2, p_M4, p_M6, p_M2_fdr.corr, p_M4_fdr.corr, p_M6_fdr.corr)
+rows(S7, "ImmAge_gen") |> dplyr::transmute(M6_x_high_years = estimate_M6_x_high_compliance * k_ia, p_M6_x_high_compliance,
+                                           M6_x_medium_years = estimate_M6_x_medium_compliance * k_ia, p_M6_x_medium_compliance)
+```
+
+## 4b. Single populations: transient or persistent?
+
+Populations with an FDR-significant change at M2, and what remains at M6. Model 1 (all participants) and the per-protocol Wilcoxon tests in highly compliant completers (Supplementary Table 5).
+
+```{r reversibility.populations}
+m1 <- imm |>
+  dplyr::filter(p_M2_fdr.corr < 0.05) |>
+  dplyr::transmute(variable, M2 = estimate_M2, M6 = estimate_M6, M6_over_M2 = estimate_M6 / estimate_M2,
+                   fdr_M2 = p_M2_fdr.corr, fdr_M6 = p_M6_fdr.corr,
+                   pattern = dplyr::case_when(fdr_M6 < 0.05 ~ "persists at M6",
+                                              M6_over_M2 < 0.5 ~ "returned (<50% of M2 effect left)",
+                                              TRUE ~ "attenuated, not significant at M6"))
+table(m1$pattern)
+m1 |> dplyr::arrange(pattern, fdr_M2) |> print(n = Inf, width = Inf)
+
+s5 <- S5 |>
+  dplyr::filter(assay %in% pop_assays, p_M2_fdr.corr < 0.05) |>
+  dplyr::transmute(variable, M2, M6, M6_over_M2 = M6 / M2, fdr_M2 = p_M2_fdr.corr, fdr_M6 = p_M6_fdr.corr,
+                   pattern = dplyr::case_when(fdr_M6 < 0.05 ~ "persists at M6",
+                                              M6_over_M2 < 0.5 ~ "returned (<50% of M2 effect left)",
+                                              TRUE ~ "attenuated, not significant at M6"))
+table(s5$pattern)
+s5 |> dplyr::arrange(pattern, fdr_M2) |> print(n = Inf, width = Inf)
+```

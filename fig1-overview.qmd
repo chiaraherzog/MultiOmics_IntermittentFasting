@@ -737,12 +737,13 @@ supplstop <- tmp_df |>
   geom_text(aes(x = supplement_stop,
                 y = -0.25,
                 label = supplement_stop),
+            hjust = 1, # right-aligned, so the labels stay clear of the dots (M4 row)
             check_overlap = T) +
   theme_void() +
   theme(legend.position = 'none',
         aspect.ratio = 2) +
-  labs(subtitle = 'MCT supplement stop') +
-  scale_fill_manual(values = sample(cols,16, replace = T)) +
+  labs(subtitle = 'MCT supplement\nstop') + # two lines: one line is wider than the panel and was clipped
+  scale_fill_manual(values = withr::with_seed(1, sample(cols, 16, replace = T))) + # decorative colours, fixed between renders
   coord_flip() +
   scale_x_discrete(limits = rev(c("M0", "M1", "M2", "M3", "M4", "M5", "M6")))
 
@@ -793,7 +794,7 @@ tab1 <- tab |> dplyr::filter(!is.na(Var1)) |>
   ungroup() |> 
   dplyr::mutate(Var2 = 'all')
 
-labs <- c("high" = 'high', # "compliance with fasting" bracket is drawn in the layout
+labs <- c("high" = 'high', # "compliance with fasting" spans high/medium/low (nested facet below)
           'all' = 'all',
           'low' = 'low',
           'medium' = 'medium')
@@ -828,7 +829,10 @@ suppl <- tab |>
                                paste0("<span style='color:white'>n=",Freq,"/",n,"<br>",
                                scales::percent(prop, accuracy = 1), "</span>"),
                                paste0("n=",Freq,"/",n,"<br>",
-                               scales::percent(prop, accuracy = 1)))) |> 
+                               scales::percent(prop, accuracy = 1))),
+                # column header spanning the three compliance groups ("all" has none)
+                group = factor(ifelse(Var2 == "all", " ", "compliance with fasting"),
+                               levels = c(" ", "compliance with fasting"))) |> 
   ggplot(aes(x = "1",
              y= prop,
              fill = Var1)) +
@@ -841,9 +845,12 @@ suppl <- tab |>
             show.legend = NA) +
   theme_void() +
   theme(legend.position = "right") +
-  facet_wrap(~Var2,
-             nrow = 1,
-             labeller = labeller(Var2 = labs))+
+  ggh4x::facet_nested(~ group + Var2,
+                      labeller = labeller(Var2 = labs),
+                      nest_line = element_line(linewidth = 0.3),
+                      strip = ggh4x::strip_nested(text_x = ggh4x::elem_list_text(face = c("italic", "plain"),
+                                                                                 margin = list(margin(t = 2, b = 4), margin(t = 4, b = 2))),
+                                                  by_layer_x = TRUE)) +
   scale_colour_manual(values = c(cols[7], "#9F79A7", "#5DBAB2"),
                       aesthetics = "fill",
                       name = "Supplement intake")
@@ -1259,6 +1266,7 @@ plot <- interval_summary |>
   labs(x = 'Visit', y = 'average steps/day\nduring interval') +
   ggpubr::stat_compare_means(ref.group = 'M0', label = 'p.signif', paired = T,
                              label.y.npc = 0.95)
+steps_plot <- plot # kept for the S1 assembly (`plot` is reused further down)
 
 ```
 
@@ -1280,6 +1288,72 @@ out <- interval_summary |>
 
 out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
                    file = here::here("srcdata/s1i.txt"))
+```
+
+### Assembly (whole figure)
+
+Assembled in code (replaces the hand layout `figures-ai/s1.ai`). Needs the S1 panel chunks above (`pattern`, `supplstop`, `suppl`, `effect`, `wordsplot`, `vas`, `eq`, `steps`) and `out/s1b_panel.rds`, written by the `s1b` chunk in `tab1.qmd`.
+
+* Layout: one row per line of the table below (inches from the top-left of a 10 in wide page); every panel is drawn at that size, so the panels reflow rather than being scaled.
+* As in the old layout, the legends of a, d and e sit under the bars, and the collected legend of b sits under the boxplots.
+* `free()` stops patchwork from aligning the axes of unrelated panels. c has a fixed aspect ratio and b is itself a patchwork, so both are drawn as self-contained elements (`wrap_elements`).
+* patchwork 1.3.2: `free()` fails inside nested patchworks unless it is the first element, and `& theme()` on the finished figure breaks it. Hence the flat `area()` layout, and the tag style is set on each panel.
+
+```{r assemble.s1, eval = F}
+s1b <- readRDS(here("out/s1b_panel.rds"))
+
+tag <- theme(plot.tag = element_text(face = "bold", size = 16))
+legend_below <- theme(legend.position = "bottom", legend.direction = "vertical",
+                      legend.justification = "left", legend.title.position = "top")
+
+# b: collected legend under the boxplots
+s1b <- s1b & theme(legend.position = "bottom", legend.direction = "vertical", legend.justification = "left")
+s1b[[3]] <- s1b[[3]] + theme(legend.position = "none") # the M6 plot has no legend of its own
+
+s1_panels <- list(
+  a = free(pattern + legend_below + tag),
+  b = wrap_elements(full = s1b) + tag,
+  c = wrap_elements(full = supplstop + theme(plot.margin = margin(t = 18, l = 14))) + tag,
+  d = free(suppl + legend_below + tag),
+  e = free(effect + legend_below + tag),
+  f = free(wordsplot + tag),
+  g = free(vas + tag),
+  h = free(scores + labs(x = NULL) + guides(fill = guide_legend(title = NULL)) +
+             theme(legend.box.spacing = unit(2, "pt"), legend.justification = "left") + tag),
+  i = free(steps_plot + tag))
+
+s1_layout <- tibble::tribble(
+  ~panel, ~x,  ~y,  ~w,  ~h,
+  "a",    0.0, 0.0, 2.8, 3.9,
+  "b",    2.8, 0.0, 5.6, 3.9,
+  "c",    8.4, 0.0, 1.6, 3.9,
+  "d",    0.0, 3.9, 2.9, 4.6,
+  "e",    2.9, 3.9, 2.1, 4.6,
+  "f",    5.0, 3.9, 5.0, 4.6,
+  "g",    0.0, 8.5, 2.6, 3.2,
+  "h",    2.6, 8.5, 4.4, 3.2,
+  "i",    7.0, 8.5, 3.0, 3.2)
+s1_width  <- max(s1_layout$x + s1_layout$w)
+s1_height <- max(s1_layout$y + s1_layout$h)
+
+s1_design <- do.call(base::c, lapply(seq_len(nrow(s1_layout)), function(k) with(s1_layout[k, ], # base::c: `c` is often a plot object here
+  area(t = round(y * 10) + 1, l = round(x * 10) + 1, b = round((y + h) * 10), r = round((x + w) * 10)))))
+
+s1_figure <- wrap_plots(s1_panels[s1_layout$panel], design = s1_design) +
+  plot_annotation(tag_levels = "a")
+```
+
+```{r print.s1, eval = F}
+cairo_pdf(here("figures-pdf/Figure-S1-Intervention.pdf"),
+          width = s1_width,
+          height = s1_height)
+print(s1_figure)
+dev.off()
+
+png(here("figures-png/Figure-S1-Intervention.png"),
+    width = s1_width, height = s1_height, units = "in", res = 300, type = "cairo")
+print(s1_figure)
+dev.off()
 ```
 
 ## Supplementary Figure S2

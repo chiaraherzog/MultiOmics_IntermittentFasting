@@ -123,6 +123,7 @@ a <- df |> ggplot(aes(x = complabel,
                                                 c("high compliance", "low compliance")),
                              label = 'p.format') +
   labs(x = '', y = '∆ BMI (M6-M0)')  +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.12))) + # room for the P value above the top bracket
   scale_colour_manual(aesthetics = c("fill", "colour"),
                       values = c(cols[c(1, 5, 4)], "grey60"))
 
@@ -141,6 +142,7 @@ b <- df |> ggplot(aes(x = complabel,
                                                 c("high compliance", "dropout ")),
                              label = 'p.format') +
   labs(x = '', y = '∆ BMI (M2-M0)') +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.12))) + # room for the P value above the top bracket
   scale_colour_manual(aesthetics = c("fill", "colour"),
                       values = c(cols[c(1, 5, 4)], "grey60"),
                       name = '')
@@ -161,11 +163,13 @@ c <- df |> ggplot(aes(x = complabel,
                                                 c("high compliance", "dropout ")),
                              label = 'p.format') +
   labs(x = '', y = '∆ BMI (M4-M0)') +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.12))) + # room for the P value above the top bracket
   scale_colour_manual(aesthetics = c("fill", "colour"),
                       values = c(cols[c(1, 5, 4)], "grey60"),
                       name = '')
 
 plot <- (b|c|a) + plot_layout(guides = 'collect')
+saveRDS(plot, here("out/s1b_panel.rds")) # for the whole-figure assembly of S1 (fig1-overview.qmd, assemble.s1)
 
 cairo_pdf(here("out/pdf/s1/s1b.pdf"),
           width = 7,
