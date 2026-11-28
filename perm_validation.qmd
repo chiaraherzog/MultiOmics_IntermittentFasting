@@ -331,9 +331,13 @@ p2 <- null_results %>%
 ```
 
 ```{r sourcedata.s21ab}
-# a-b: empirical permutation P value of each null simulation (histogram in a, QQ plot in b)
+# a-b: empirical permutation P value of each null simulation (histogram in a, QQ plot in b),
+# with the simulated variable's model P value (observed_p) and the 100 permuted P values it was
+# compared against (permuted_distribution_1..100), as in the Sept 2026 export
 p1$data |>
-  dplyr::transmute(simulation = dplyr::row_number(), empirical_p) |>
+  dplyr::mutate(simulation = dplyr::row_number()) |>
+  dplyr::select(simulation, empirical_p, observed_p, permuted_distribution) |>
+  tidyr::unnest_wider(permuted_distribution, names_sep = "_") |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
               file = here::here('srcdata/s21ab.txt'))
 ```
@@ -459,9 +463,13 @@ p4 <- null_results %>%
 ```
 
 ```{r sourcedata.s21cd}
-# c-d: empirical permutation P value of each null simulation (histogram in c, QQ plot in d)
+# c-d: empirical permutation P value of each null simulation (histogram in c, QQ plot in d),
+# with the simulated variable's model P value (observed_p) and the 100 permuted P values it was
+# compared against (permuted_distribution_1..100), as in the Sept 2026 export
 p3$data |>
-  dplyr::transmute(simulation = dplyr::row_number(), empirical_p) |>
+  dplyr::mutate(simulation = dplyr::row_number()) |>
+  dplyr::select(simulation, empirical_p, observed_p, permuted_distribution) |>
+  tidyr::unnest_wider(permuted_distribution, names_sep = "_") |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
               file = here::here('srcdata/s21cd.txt'))
 ```
