@@ -1,5 +1,5 @@
 ---
-title: "MEFISTO analyis"
+title: "MEFISTO analysis (Supplementary Fig. S17)"
 format:
   html:
     toc: true
@@ -8,10 +8,19 @@ format:
     code-tools: true
 ---
 
-# Extended Data Figure 13
+# Figures
 
-![](figures-png/e14-mefisto.png)
+::: {.panel-tabset}
 
+## Supplementary Figure S17
+
+![](figures-png/Figure-S17-MEFISTO.png)
+
+:::
+
+# Code
+
+## Setup
 
 ```{r setup, include=F}
 knitr::opts_chunk$set(echo = T, message = F, warning = F, eval = F)
@@ -27,14 +36,17 @@ suppressWarnings(suppressMessages({
   library(rcartocolor)
   library(patchwork)
   library(here)
+  library(ggtext) # element_markdown() in src/plotTopFactorWeights.R
 }))
 
-
-reticulate::use_python("/Users/chiara/opt/anaconda3/bin/python")
+# python is only needed to (re)train the model with run_mofa(); skip if this env is absent
+py <- "/Users/chiara/opt/anaconda3/bin/python"
+if (file.exists(py)) reticulate::use_python(py)
 ```
 
 ```{r here}
 here::i_am("mefisto.qmd")
+source(here::here("src/anonymise_ids.R")) # anon_ids() for source data files
 ```
 
 ```{r dirs}
@@ -44,11 +56,13 @@ outDir <- here("out/mefisto2")
 
 This script prepares data for MEFISTO (MOFA2+) analysis.
 
-::: {.panel-tabset}
- 
-# Figure
+Supplementary Figure S17 is assembled in code (chunk `s17.assemble` at the end of this page →
+`figures-pdf/Figure-S17-MEFISTO.pdf`, `figures-png/Figure-S17-MEFISTO.png`); single panels are written
+to `out/pdf/s17/`.
 
-# Code 
+## Data preparation and model training (not re-run)
+
+The final model is saved in `out/mefisto2/medium_n15.hdf5`; the figure code below only loads it.
 
 Load MultiAssayExperiment
 
@@ -219,6 +233,8 @@ plot_factors_vs_cov(
 
 ```
 
+## Load the trained model and extract factors
+
 ```{r}
 # Reload the model
 model <- load_model(here('out/mefisto2', "medium_n15.hdf5"))
@@ -266,128 +282,213 @@ df2 <- plot_factors_vs_cov(model, color_by = "visitId", legend = FALSE, return_d
 
 ```
 
+## Supplementary Figure S17
 
-## a) plot variance explained
-
-```{r, fig.height = 5}
-p <- plot_variance_explained(model,
-                         x = 'group',
-                         y = 'factor') + theme(strip.text.x = element_text(angle = 90, hjust = 0))
-```
-
-## b) factor variance and significance association with selected covariates:
+### a) Factor associations with selected covariates
 
 ```{r}
+source(here("src/mefisto_plots.R")) # mefisto_factor_covcor(); was only sourced in the next chunk
 feat <- features
-labs <- c('interventionId', 'subjectId', 'visitId', 'compliance rate',
-         'menopausal status', 'age (at consent)', 'BMI (at consent)', 
-         'smoking (ever)', 'current alcohol units/wk', 'dietary pattern', 'pregnancy (ever)', 
-         'current OCP use', 'current HRT use', 'supplement')
+labs <- c('Intervention group', 'Participant', 'Visit', 'Compliance',
+         'Menopausal status', 'Age (at consent)', 'BMI (at consent)', 
+         'Smoking (ever)', 'Current alcohol units/wk', 'Dietary pattern', 'Pregnancy (ever)', 
+         'Current OCP use', 'Current HRT use', 'Supplement use')
 
 p <- mefisto_factor_covcor(df1,df2,feat,labs)
 h <- p
 
-cairo_pdf(file = 'out/pdf/s17a.pdf', width = 5, height = 3.5)
+cairo_pdf(file = here("out/pdf/s17/s17a.pdf"), width = 5, height = 3.5)
 draw(h)
 dev.off()
 ```
 
-```{r sourcedata.17a}
-data.frame(variable = rownames(h@matrix),
-           h@matrix) |> 
+```{r sourcedata.s17a}
+# -log10(P) of each factor-covariate association as drawn (only P < 0.05; NA = white tile);
+# rows labelled as in the panel
+data.frame(covariate = h@row_names_param$labels, h@matrix, check.names = FALSE) |> 
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s17a.txt')
+                   file = here::here("srcdata/s17a.txt"))
 
 ```
 
 * factors 9, 11, 12, and 15 significantly associated with time
 * factor 12 both with time and compliance
 
-## c) PCA like plot
+### b) Factor9 vs Factor12 by arm and visit
 
 ```{r}
 source("src/mefisto_plots.R")
 p <- mefisto_biplot_F12(df1,df2,"factor", factor1 = 'Factor9', factor2 = 'Factor12')
 plot <- p +
   labs(x = 'Factor9', y = 'Factor12')
-ggsave(plot, file = 'out/pdf/s17b.pdf', width = 6, height = 3.5)
+ggsave(plot, file = here("out/pdf/s17/s17b.pdf"), width = 6, height = 3.5)
 
+```
+
+```{r sourcedata.s17b}
+plot$data |> dplyr::select(group, time, Factor9, Factor12) |> dplyr::rename(visitId = time) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here("srcdata/s17b.txt"))
+```
+
+```{r sourcedata.helpers}
+# c/e/g: each plot is a patchwork (+ MCT | no MCT); p$data would only return the last plot (no MCT arm),
+# so the data of both halves are combined. Participants with all four visits, as plotted.
+box_src <- function(p, label) {
+  dplyr::bind_rows(p[[1]]$data, p[[2]]$data) |>
+    dplyr::mutate(arm = ifelse(group == "K", "+ MCT", "no MCT"),
+                  id = anon_ids(subjectId, label)) |>
+    dplyr::select(id, arm, compliance, visitId, value.factor) |>
+    dplyr::arrange(id, visitId)
+}
+# d/f/h: the top 30 weights as drawn: feature (x axis), group (y axis), scaled weight (fill)
+weights_src <- function(f) f$data |>
+  dplyr::arrange(dplyr::desc(abs(value))) |>
+  dplyr::transmute(feature = gsub("<sup>|</sup>", "", label), group = aname2, weight = value)
+```
+
+### c) Factor12: change over time by arm and compliance
+
+```{r s17c}
+# kept as s17c / s17e / s17g for the assembled figure
+s17c <- p <- mefisto_factor_box(df2, metadat, "Factor12")
+ggsave(p, file = here("out/pdf/s17/s17c.pdf"), width = 9, height = 3.5)
 ```
 
 ```{r sourcedata.s17c}
-plot$data |> dplyr::select(-sample) |> 
+box_src(s17c, "s17c") |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s17b.txt')
+                   file = here::here("srcdata/s17c.txt"))
 ```
 
-## d-f) Factor changes
+### d) Factor12: top feature weights
 
-```{r}
-p <- mefisto_factor_box(df2, metadat, "Factor12")
-ggsave(p, file = 'out/pdf/s17d.pdf', width = 9, height = 3.5)
-
-p$data |> dplyr::select(subjectId, visitId, value.factor, compliance, group) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> dplyr::arrange(id)|> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s17c.txt')
- 
-p <- mefisto_factor_box(df2, metadat, "Factor9")
-ggsave(p, file = 'out/pdf/s17e.pdf', width = 9, height = 3.5)
-
-p$data |> dplyr::select(subjectId, visitId, value.factor, compliance, group) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> dplyr::arrange(id)|> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s17e.txt')
-
-p <- mefisto_factor_box(df2, metadat, "Factor11")
-ggsave(p, file = 'out/pdf/s17g.pdf', width = 9, height = 3.5)
-
-p$data |> dplyr::select(subjectId, visitId, value.factor, compliance, group) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> dplyr::arrange(id)|> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s17g.txt')
-```
-
-## g) Factor weights
-
-```{r}
+```{r s17d}
 source("src/plotTopFactorWeights.R")
 
 f12 <- plotTopFactorWeights(model, factorFilter = 12,orientation = 'landscape')
 f12
-cairo_pdf(file = 'out/pdf/s17d.pdf', width = 6, height = 3.5)
+cairo_pdf(file = here("out/pdf/s17/s17d.pdf"), width = 6, height = 3.5)
 print(f12)
 dev.off()
+```
 
-f12$data |> dplyr::arrange(dplyr::desc(abs(value))) |> dplyr::slice(1:30) |>
-  dplyr::select(feature, value, view)|> 
+```{r sourcedata.s17d}
+weights_src(f12) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s17d.txt')
-  
+                   file = here::here("srcdata/s17d.txt"))
+```
 
+### e) Factor9: change over time by arm and compliance
+
+```{r s17e}
+s17e <- p <- mefisto_factor_box(df2, metadat, "Factor9")
+ggsave(p, file = here("out/pdf/s17/s17e.pdf"), width = 9, height = 3.5)
+```
+
+```{r sourcedata.s17e}
+box_src(s17e, "s17e") |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here("srcdata/s17e.txt"))
+```
+
+### f) Factor9: top feature weights
+
+```{r s17f}
 f9 <- plotTopFactorWeights(model, factorFilter = 9,orientation = 'landscape')
 f9
-cairo_pdf(file = 'out/pdf/s17f.pdf', width = 6, height = 3.5)
+cairo_pdf(file = here("out/pdf/s17/s17f.pdf"), width = 6, height = 3.5)
 print(f9)
 dev.off()
+```
 
-f9$data |> dplyr::arrange(dplyr::desc(abs(value))) |> dplyr::slice(1:30) |>
-  dplyr::select(feature, value, view)|> 
+```{r sourcedata.s17f}
+weights_src(f9) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s17f.txt')
+                   file = here::here("srcdata/s17f.txt"))
+```
 
+### g) Factor11: change over time by arm and compliance
+
+```{r s17g}
+s17g <- p <- mefisto_factor_box(df2, metadat, "Factor11")
+ggsave(p, file = here("out/pdf/s17/s17g.pdf"), width = 9, height = 3.5)
+```
+
+```{r sourcedata.s17g}
+box_src(s17g, "s17g") |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here("srcdata/s17g.txt"))
+```
+
+### h) Factor11: top feature weights
+
+```{r s17h}
 f11 <- plotTopFactorWeights(model, factorFilter = 11,orientation = 'landscape')
 f11
-cairo_pdf(file = 'out/pdf/s17h.pdf', width = 6, height = 3.5)
+cairo_pdf(file = here("out/pdf/s17/s17h.pdf"), width = 6, height = 3.5)
 print(f11)
 dev.off()
+```
 
-f11$data |> dplyr::arrange(dplyr::desc(abs(value))) |> dplyr::slice(1:30) |>
-  dplyr::select(feature, value, view)|> 
+```{r sourcedata.s17h}
+weights_src(f11) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s17h.txt')
+                   file = here::here("srcdata/s17h.txt"))
+```
+
+### Assembled figure
+
+
+Same layout as the manuscript figure: a (factor-covariate associations) and b (Factor9 vs Factor12) on top,
+then one row per factor (12, 9, 11): time/compliance boxplots (c, e, g) next to the top weights (d, f, h).
+Uses `h` (a), `plot` (b), `s17c/e/g` and `f12/f9/f11` from the chunks above.
+
+```{r s17.assemble}
+# a: ComplexHeatmap -> grob, captured at about its size in the layout
+# (wrap.grobs = TRUE is needed: without it the heatmap border looks up a viewport that no longer exists)
+s17a <- wrap_elements(full = grid::grid.grabExpr(draw(h), width = 6.5, height = 5.2,
+                                                 wrap.grobs = TRUE))
+
+# b: visit legend inside the right facet, as in the manuscript
+s17b <- plot +
+  theme(legend.position = "inside",
+        legend.position.inside = c(0.99, 0.99),
+        legend.justification = c(1, 1),
+        legend.background = element_blank())
+
+# c/e/g are two-plot patchworks (+ MCT | no MCT): wrap_elements gives each one tag;
+# free() stops the weight panels' long labels shifting the other panels
+s17 <- s17a + free(s17b) +
+  wrap_elements(full = s17c) + free(f12$plot) +
+  wrap_elements(full = s17e) + free(f9$plot) +
+  wrap_elements(full = s17g) + free(f11$plot) +
+  plot_layout(design = "
+ABB
+CCD
+EEF
+GGH",
+              # inches: boxplots get their native 9 in (6.5 + 2.5), weight heatmaps their native 6 in
+              widths = c(6.5, 2.5, 6),
+              heights = c(1.3, 1, 1, 1)) +
+  plot_annotation(tag_levels = "a") &
+  theme(plot.tag = element_text(face = "bold", size = 16))
+
+cairo_pdf(here("figures-pdf/Figure-S17-MEFISTO.pdf"), width = 15, height = 17.4)
+print(s17)
+dev.off()
+
+ggsave(here("figures-png/Figure-S17-MEFISTO.png"), s17,
+       width = 15, height = 17.4, units = "in", dpi = 300)
+```
+
+# Other analyses (not in the figures)
+
+## Variance explained by group and factor
+
+```{r, fig.height = 5}
+p <- plot_variance_explained(model,
+                         x = 'group',
+                         y = 'factor') + theme(strip.text.x = element_text(angle = 90, hjust = 0))
 ```
 

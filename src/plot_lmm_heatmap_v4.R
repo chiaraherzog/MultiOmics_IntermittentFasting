@@ -41,6 +41,16 @@ plot_lmm_heatmap_v4 <- function(lmm_data_time,
   # Check for and install required packages
   if(!require("gtools")) install.packages("gtools")
   
+  # Step 0: FDR within the full data layer, on the unfiltered input (before subsetting,
+  # relabelling or permutation filtering), so bold matches the Supplementary Tables
+  source(here::here("src/layerFDR.R"))
+  fdr_time <- layerFDR(lmm_data_time)
+  fdr_comp <- layerFDR(lmm_data_compliance)
+  fdr_keys <- dplyr::full_join(
+    fdr_time[, c("x", grep("^p\\.value_visitId(M2|M4|M6)$", colnames(fdr_time), value = TRUE))],
+    fdr_comp[, c("x", grep("^p\\.value_visitId.*:compliancehigh$", colnames(fdr_comp), value = TRUE))],
+    by = "x")
+  
   # Step 1: Filter relevant data frames and p-values, and apply permutation filtering if applicable
   tmp1 <- lmm_data_time |> 
     dplyr::select(!contains(c("std.", "age_at_consent", "bmi_at_consent")))
@@ -66,6 +76,8 @@ plot_lmm_heatmap_v4 <- function(lmm_data_time,
   # Merge time and interaction data
   tmp <- tmp1 |> 
     dplyr::left_join(tmp2) |> 
+    dplyr::ungroup() |> 
+    dplyr::mutate(.key = x) |>   # original key, used to look up full-layer FDR
     tidyr::separate(x, into = c('assay', "x"), sep = "_", extra = 'merge')
   
   # Filter for methylation data if specified
@@ -110,11 +122,10 @@ plot_lmm_heatmap_v4 <- function(lmm_data_time,
       tmp <- tmp |> dplyr::mutate(assay = assay2) |> dplyr::select(-assay2)
     }
   
-  # Apply FDR correction and bold significant p-values
-  source(here::here("src/FDRcorr.R"))
-  tmpfdr <- FDRcorr(tmp, append = FALSE)
-  
+  # Bold = FDR < 0.05 within the full data layer (computed in Step 0)
   p_value_columns <- grep("^p\\.value", names(tmp), value = TRUE)
+  tmpfdr <- fdr_keys[match(tmp$.key, fdr_keys$x), , drop = FALSE]
+  tmp <- tmp |> dplyr::select(-.key)
   
   custom_stars_pval <- function(pvals) {
     sapply(pvals, function(pval) {
@@ -131,10 +142,11 @@ plot_lmm_heatmap_v4 <- function(lmm_data_time,
   }
   
   for (col in p_value_columns) {
+    stars <- custom_stars_pval(tmp[[col]])  # raw P < 0.05 (and permutation P < 0.05 if filtered)
     tmp[[col]] <- ifelse(is.na(tmpfdr[[col]]), "",
-                               ifelse(tmpfdr[[col]] < 0.05,
-                                      paste0("<b>", custom_stars_pval(tmp[[col]]), "</b>"), 
-                                      custom_stars_pval(tmp[[col]])))
+                               ifelse(tmpfdr[[col]] < 0.05 & stars != "",
+                                      paste0("<b>", stars, "</b>"), 
+                                      stars))
   }
   
   

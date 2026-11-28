@@ -1,5 +1,5 @@
 ---
-title: "training ImmuneAge"
+title: "ImmuneAge training"
 format:
   html:
     toc: true

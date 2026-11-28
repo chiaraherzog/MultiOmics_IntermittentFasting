@@ -68,6 +68,15 @@ plot_lmm_heatmap_frag_v3 <- function(exp,
     }
   }
   
+  ## Step 0: FDR within the full data layer, on the unfiltered input (before subsetting or permutation filtering) ##----
+  source("src/layerFDR.R")
+  fdr_time <- layerFDR(lmm_data_time)
+  fdr_comp <- layerFDR(lmm_data_compliance)
+  fdr_keys <- dplyr::full_join(
+    fdr_time[, c("x", grep("^p\\.value_visitId(M2|M4|M6)$", colnames(fdr_time), value = TRUE))],
+    fdr_comp[, c("x", grep("^p\\.value_visitId.*:compliancehigh$", colnames(fdr_comp), value = TRUE))],
+    by = "x")
+  
   ## Step 1: Filter relevant data frames and p-values, and apply permutation filtering if applicable ##----
   
   tmp1 = lmm_data_time %>%
@@ -99,6 +108,8 @@ plot_lmm_heatmap_frag_v3 <- function(exp,
   
   tmp = tmp1 %>% 
     dplyr::full_join(tmp2, by = "x") %>%
+    dplyr::ungroup() %>%
+    dplyr::mutate(.key = x) %>%   # original key, used to look up full-layer FDR
     dplyr::mutate(x = gsub("_clr_","_",x)) %>%
     tidyr::separate(x, into = c('assay', "x"), sep = "_", extra = 'merge')
   
@@ -111,7 +122,8 @@ plot_lmm_heatmap_frag_v3 <- function(exp,
     
   ## Step 3: Apply FDR correction, filter out only significant p-values among time estimates based on p-value threshold and replace p-values by stars and bold significant p-values ##----
   
-  tmpfdr = FDRcorr(tmp, append = FALSE)
+  tmpfdr = fdr_keys[match(tmp$.key, fdr_keys$x), , drop = FALSE]
+  tmp = tmp %>% dplyr::select(-.key)
   
   keep = tmp %>%
     dplyr::filter(rowSums(across(starts_with("p.value") & ends_with(c("visitIdM2", "visitIdM4", "visitIdM6")), ~ . < pval_threshold), na.rm = TRUE) > 0) %>%
@@ -120,10 +132,11 @@ plot_lmm_heatmap_frag_v3 <- function(exp,
   p_value_columns = grep("^p\\.value", names(tmp), value = TRUE)
   
   for (col in p_value_columns) {
+    stars = custom_stars_pval(tmp[[col]])  # raw P < 0.05 (and permutation P < 0.05 if filtered)
     tmp[[col]] = ifelse(is.na(tmpfdr[[col]]), "",
-                         ifelse(tmpfdr[[col]] < 0.05,
-                                paste0("<b>", custom_stars_pval(tmp[[col]]), "</b>"), 
-                                custom_stars_pval(tmp[[col]])))
+                         ifelse(tmpfdr[[col]] < 0.05 & stars != "",
+                                paste0("<b>", stars, "</b>"), 
+                                stars))
   }
   
   tmp = tmp %>% dplyr::filter(x %in% keep)
@@ -144,7 +157,7 @@ plot_lmm_heatmap_frag_v3 <- function(exp,
     tmp <- tmp |> 
       dplyr::left_join(dplyr::select(corr, name, cor, p), by = c('x' = 'name'))
     
-    hr <- rowAnnotation('buccal_ic\n(baseline)' = anno_points(tmp$cor,
+    hr <- rowAnnotation('Buccal immune\ncell proportion\n(baseline)' = anno_points(tmp$cor,
                                                               pch = ifelse(tmp$p < 0.05, 19, 1),
                                                               ylim = c(-1, 1),
                                                               gp = gpar(col = ifelse(tmp$cor<0, cols[1], cols[4]))))
@@ -172,7 +185,7 @@ plot_lmm_heatmap_frag_v3 <- function(exp,
     tmp <- tmp |> 
       dplyr::left_join(dplyr::select(corr, name, cor, p), by = c('x' = 'name'))
     
-    hr <- rowAnnotation('Correlation with bmi\n(baseline)' = anno_points(tmp$cor,
+    hr <- rowAnnotation('Correlation with BMI\n(baseline)' = anno_points(tmp$cor,
                                                                          pch = ifelse(tmp$p < 0.05, 19, 1),
                                                                          ylim = c(-1, 1),
                                                                          gp = gpar(col = ifelse(tmp$cor<0, cols[1], cols[4]))))
@@ -202,7 +215,7 @@ plot_lmm_heatmap_frag_v3 <- function(exp,
                                             ylim = c(-1, 1),
                                             gp = gpar(col = ifelse(tmp$corr_age<0, cols[1], cols[4]))),
                         
-                        'Bmi' = anno_points(tmp$corr_bmi,
+                        'BMI' = anno_points(tmp$corr_bmi,
                                             pch = ifelse(tmp$p_bmi < 0.05, 19, 1),
                                             ylim = c(-1, 1),
                                             gp = gpar(col = ifelse(tmp$corr_bmi<0, cols[1], cols[4]))))

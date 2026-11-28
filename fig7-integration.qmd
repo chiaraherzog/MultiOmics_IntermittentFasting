@@ -1,5 +1,5 @@
 ---
-title: "Figure 7: Integrative analysis (F7, S17-19)"
+title: "Integrative analysis (Fig. 7, Supplementary Figs. S17–S19)"
 format:
   html:
     toc: true
@@ -8,27 +8,27 @@ format:
     code-tools: true
 ---
 
-::: {.panel-tabset}
-
 # Figures
 
 ::: {.panel-tabset}
 
-## Main figure 7
+## Figure 7
 
-![](figures-png/figure6-integration.png)
+![](figures-png/Figure-7-Integration.png)
 
-## Supplementary Figure 17
+## Supplementary Figure S17
 
-![](figures-png/figure-s17-mefisto.png)
+![](figures-png/Figure-S17-MEFISTO.png)
 
-## Supplementary Figure 18
+Code: [MEFISTO analysis](mefisto.qmd).
 
-![](figures-png/figure-s18.png)
+## Supplementary Figure S18
 
-## Supplementary Figure 19
+![](figures-png/Figure-S18-rmcorr.png)
 
-![](figures-png/figure-s19.png)
+## Supplementary Figure S19
+
+![](figures-png/Figure-S19-Iron-Network.png)
 
 :::
 
@@ -66,12 +66,20 @@ cols <- c("#1b69a1", "#48a0af", "#71b5a9", "#ec6669", "#f39668", "#bd647d", "#83
 
 here::i_am("fig7-integration.qmd")
 source(here("src/rmcorr_plot.R"))
+source(here("src/anonymise_ids.R")) # anon_ids() for source data files
 
 ```
 
-## Main figure
+Panels are written to `out/pdf/fig7/` (Fig. 7, placed in the Affinity master `figures-ai/fig7-integration.af`),
+`out/pdf/s18/` (Supplementary Fig. S18, assembled in code below) and `out/pdf/s19/` (Supplementary Fig. S19,
+placed in `figures-ai/s19.af`). Statistics: linear mixed models (`out/out_lmm_factor.Rdata`, see [LMM helper](helper-lmm.qmd)),
+Wilcoxon tests (`out/wilcoxon-tests.Rdata`, see [Wilcoxon tests](helper-wilcoxon-tests.qmd)) and repeated
+measures correlation (`out/rmcorr_full.Rdata`, see
+[repeated measures correlation](helper-rmcorr.qmd)).
 
-### a) Bubble plot
+## Figure 7
+
+### a) Bubble plot: significant changes per omic layer and visit
 
 * When do significant changes happen in which ome?
 * p value<0.01
@@ -109,12 +117,12 @@ dat <- bubble_summary(out_lmm,
 dat <- dat |> 
   dplyr::mutate(group = case_when(grepl("Body|Functional|Routine|Skin|Spiro|Subcut|Vascular", assay) ~ "Clinical features",
                                   grepl("Blood|Immune|Flow", assay) ~ "Blood omics",
-                                  grepl("Buccal|Saliva", assay) ~ "Saliva omics",
-                                  grepl("Cervical", assay) ~ "Cervix omics",
-                                  grepl("Stool", assay) ~ "Stool omics",
+                                  grepl("Buccal|Saliva|Oral", assay) ~ "Oral omics",
+                                  grepl("Cervical", assay) ~ "Cervical omics",
+                                  grepl("Stool|Gut", assay) ~ "Gut omics",
                                   grepl("Urine", assay) ~ "Urine omics"),
                 group = stringr::str_wrap(group, width = 1),
-                group = factor(group, levels = c("Clinical\nfeatures", "Blood\nomics", "Saliva\nomics", "Cervix\nomics", "Stool\nomics" ,"Urine\nomics")))
+                group = factor(group, levels = c("Clinical\nfeatures", "Blood\nomics", "Oral\nomics", "Cervical\nomics", "Gut\nomics" ,"Urine\nomics")))
 
 # dat$assay <- factor(dat$assay, levels = rev(omes))
 # dat <- dat |> arrange(assay)
@@ -127,36 +135,531 @@ bubble_plot <-  dat |>
   scale_size_continuous(range = c(0, 12)) +
   scale_fill_gradientn(colors = cols[c(8, 1, 2, 3, 5, 6)]) +
   labs(x = "", y = "",
-       fill = "Number of significant features",
-       size = "Proportion of significant features") +
+       fill = "Number of\nsignificant features",
+       size = "Proportion of\nsignificant features") +
   theme_bw() +
   theme(panel.grid = element_blank(),
         strip.background.x = element_rect(fill = NA,
                                           color = NA),
         axis.ticks.y = element_blank(),
         legend.position = 'bottom',
+        legend.location = 'plot',
         legend.direction = 'vertical',
         axis.text.y = element_text(hjust = 1),
         strip.background.y = element_rect(fill = NA,
-                                          color = NA)) +
+                                          color = NA),
+        strip.text.y = element_text(angle = 0, hjust = 0)) +
   facet_grid(group~"",drop = T,scales = 'free_y',space = 'free_y'
              ) +
   coord_cartesian(clip = 'off')
 ```
 
 ```{r print.bubbles.all}
-cairo_pdf(here("out/pdf/6a.pdf"), width = 4.5, height = 8.5)
+cairo_pdf(here("out/pdf/fig7/7a.pdf"), width = 4.5, height = 8.5)
 print(bubble_plot)
 dev.off()
 ```
 
-```{sourcedata.bubbles}
-bubble_plot$data |> 
+```{r sourcedata.7a}
+# plotted values only; strip labels written on one line (embedded line breaks would split the rows)
+# proportion_significant is NA (no bubble) where no feature of the layer was measured at that visit
+bubble_plot$data |>
+  dplyr::mutate(group = gsub("\n", " ", group)) |>
+  dplyr::select(group, assay, visitId, num_significant, proportion_significant) |>
+  dplyr::arrange(group, assay, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/7a.txt')
+                   file = here::here("srcdata/7a.txt"))
 ```
 
-#### a_1) Bubble plot, I versus K separately (not used/archive)
+### b) Repeated measures correlation: chord diagram of significant pairs
+
+```{r rmcorr.interaction}
+load("out/rmcorr_full.Rdata")
+corr <- corr |>
+  # dplyr::mutate(padj_v3 = p.adjust(p, method = 'fdr')) |> 
+  # dplyr::fil(padj_v3 < 0.05)
+  dplyr::filter(padj_v2 < 0.05)
+
+# Relabel assays for this specific plot
+assaylabels <- c("Flow cytometry: white blood cell staining" = "Flow cytometry:\nimmune cells",
+                   "Flow cytometry: T cell staining" = "Flow cytometry:\nimmune cells",
+                   "Flow cytometry: stimulated T cells" = "Flow cytometry:\nimmune cell stimulation",
+                   "Flow cytometry: unstimulated T cells" = "Flow cytometry:\nimmune cell stimulation",
+                   "Blood haemogram" = "Routine\nbloods",
+                   "Skin histology and transepidermal water loss assay" = "Functional\nclinical features",
+                   "Body composition" = "Body\ncomposition",
+                   "Vascular and body sonography" = "Functional\nclinical features",
+                 'Functional sports exam' = "Functional\nclinical features",
+                   "Composite methylation scores: buccal" = "Buccal methylation\nbiomarkers",
+                   "Composite methylation scores: cervical" = "Cervical methylation\nbiomarkers",
+                   "Composite methylation scores: blood" = "Blood methylation\nbiomarkers",
+                   "Urine nuclear magnetic resonance: normalized" = "Urine\nmetabolome",
+                   "Saliva nuclear magnetic resonance: normalized" = "Saliva\nmetabolome",
+                   "Saliva nuclear magnetic resonance: normalized-log" = "Saliva\nmetabolome-log",
+                   "Urine nuclear magnetic resonance: normalized-log" = "Urine\nmetabolome-log",
+                   "Saliva microbiome: families" = "Oral\nmicrobiome",
+                   "Stool microbiome: families" = "Gut\nmicrobiome",
+                   "Immune age: general" = "Immune\nage",
+                   "ImmuneSMK" = 'ImmuneSMK')
+
+# get into correct format for chord Diagram
+corrdiag <- corr |> 
+  dplyr::mutate(assay1_relab = recode(assay1, !!! assaylabels),
+                assay2_relab = recode(assay2, !!! assaylabels)) |> 
+  
+  dplyr::mutate(assay1 = assay1_relab, 
+                assay2 = assay2_relab) |> 
+  dplyr::select(assay1, assay2, r) |> 
+  dplyr::rename(cor = r)
+
+# Colour assignment
+col12 <- grDevices::colorRampPalette(cols[c(8, 1,2,3,5,4,6,7)])(13)
+
+grid.col = c("Flow cytometry:\nimmune cells" = col12[11],
+             "Immune\nage" = col12[10],
+             "Routine\nbloods" = col12[9],
+             "Body\ncomposition" = col12[8],
+             "Functional\nclinical features" = col12[7],
+             "Cervical methylation\nbiomarkers" = col12[6],
+             "Buccal methylation\nbiomarkers" = col12[5],
+             "Blood methylation\nbiomarkers" = col12[4],
+             "Oral\nmicrobiome" = col12[3],
+             "Gut\nmicrobiome" = col12[2],
+             "Urine\nmetabolome" = col12[1],
+             "Saliva\nmetabolome" = col12[12],
+             "Flow cytometry:\nimmune cell stimulation" = col12[13])
+
+# Gaps
+gaps = c("Flow cytometry:\nimmune cells" = 3,
+         "Immune\nage" = 3,
+         "Routine\nbloods" = 12,
+         "Body\ncomposition" = 3,
+         "Functional\nclinical features" = 12,
+         "Cervical methylation\nbiomarkers" = 12,
+         "Buccal methylation\nbiomarkers" = 12,
+         "Blood methylation\nbiomarkers" = 12,
+         "Oral\nmicrobiome" = 3,
+         "Gut\nmicrobiome" = 12,
+         "Urine\nmetabolome" = 3,
+         "Saliva\nmetabolome" = 12,
+         "Flow cytometry:\nimmune cell stimulation" = 3)
+
+# Order
+order = names(grid.col)
+# col12 <- grDevices::colorRampPalette(cols[c(8, 1,2,3,5,4,6,7)])(13)
+# grid.col = c("ImmuneSMK" = col12[1],
+#              "Flow cytometry:\nimmune cells" = col12[13],
+#              "Immune\nage" = col12[12],
+#              "Routine\nbloods" = col12[11],
+#              "Body\ncomposition" = col12[10],
+#              "Functional\nclinical features" = col12[9],
+#              "Cervical methylation\nbiomarkers" = col12[8],
+#              "Buccal methylation\nbiomarkers" = col12[7],
+#              "Blood methylation\nbiomarkers" = col12[6],
+#              "Saliva\nmicrobiome" = col12[5],
+#              "Stool\nmicrobiome" = col12[4],
+#              "Urine\nmetabolome" = col12[3],
+#              "Saliva\nmetabolome" = col12[2])
+
+
+
+# x <- corr2[grepl("methylation", corr2$assay1) & grepl("methylation", corr2$assay2),] # only one overlap for methylation
+
+# Print
+cairo_pdf(here("out/pdf/fig7/7b.pdf"), width = 8, height = 8)
+  circos.par(gap.after = gaps)
+  chordDiagram(corrdiag,
+               grid.col = grid.col,
+               order = order,
+               annotationTrack = "grid",
+               preAllocateTracks = list(track.height = max(strwidth(c(corrdiag$assay1, corrdiag$assay2)))))
+  # we go back to the first track and customize sector labels
+  circos.track(track.index = 1, panel.fun = function(x, y) {
+    circos.text(CELL_META$xcenter, CELL_META$ylim[1], CELL_META$sector.index, 
+                facing = "clockwise", niceFacing = TRUE, adj = c(0, 0.5),cex = 0.9)
+  }, bg.border = NA) # here set bg.border to NA is important
+  circos.clear()
+dev.off()
+```
+
+```{r sourcedata.7b}
+# one row per significant pair (FDR < 0.05): the two sectors it links and r_rm;
+# sector labels written on one line (embedded line breaks would split the rows)
+corrdiag |>
+  dplyr::mutate(dplyr::across(c(assay1, assay2), ~ gsub("\n", " ", .x))) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here("srcdata/7b.txt"))
+
+```
+
+### c) Network diagram (methylation biomarkers)
+
+```{r network.diag}
+source(here("src/multi_network_diagram.R"))
+
+corrObj <- corr |>
+  dplyr::mutate(assay1_relab = recode(assay1, !!! assaylabels),
+                assay2_relab = recode(assay2, !!! assaylabels)) |> 
+  dplyr::mutate(assay1 = assay1_relab,
+                                 assay2 = assay2_relab) |> 
+  dplyr::mutate(measure1 = case_when(assay1 == 'Blood methylation\nbiomarkers' ~ paste0("blood_", measure1),
+                                     assay1 == 'Buccal methylation\nbiomarkers' ~ paste0("buccal_", measure1),
+                                     assay1 == 'Cervical methylation\nbiomarkers' ~ paste0("cervical", measure1),
+                                     TRUE ~ measure1),
+                measure2 = case_when(assay2 == 'Blood methylation\nbiomarkers' ~ paste0("blood_", measure2),
+                                     assay2 == 'Buccal methylation\nbiomarkers' ~ paste0("buccal_", measure2),
+                                     assay2 == 'Cervical methylation\nbiomarkers' ~ paste0("cervical", measure2),
+                                     TRUE ~ measure2
+                                     )) |> 
+  dplyr::mutate(dplyr::across(dplyr::any_of(c("measure1", "measure2", "label1", "label2")),
+                              ~ gsub("ImmAge_gen", "ImmuneAge", .x)))
+
+features = 'PhenoAge|CausAge|DamAge|AdaptAge|AgeAccel|DunedinPACE|index_OC|index_mQTL|buccal_BC|index_BC|buccal_globalMethylation_line1'
+
+# Note: uses corr and grid.col from previous interaction plot, make sure these exist
+
+cairo_pdf(here("out/pdf/fig7/7c.pdf"), width = 11, height = 9)
+multi_network_diagram(features = features,
+                      seed = 6,
+                      corrObj = corrObj,
+                      expand = T,
+                      # layout = layout.kamada.kawai,
+                      # layout = layout.spring,
+                      expand_r = 0.45)
+dev.off()
+
+```
+
+```{r sourcedata.7c}
+# Edge table of the network: same edge selection as src/multi_network_diagram.R
+# (multi_network_diagram() only draws, it does not return the edges); also used for S19 below
+network_edges <- function(features, corrObj, expand = T, expand_r = 0.3) {
+  inner <- corrObj |> dplyr::filter(if_any(c('measure1', 'measure2'), ~ grepl(features, .)))
+  if (expand == T) {
+    features_exp <- paste0(unique(c(inner$measure1, inner$measure2)), collapse = "|")
+    inner <- corrObj |>
+      dplyr::filter(if_any(c('measure1', 'measure2'), ~ grepl(features, .) |
+                             (if_any(c('measure1', 'measure2'), ~ grepl(features_exp, .) & abs(r) >= expand_r))))
+  }
+  # node labels and colour groups as drawn; edge colour = sign(r_rm), width = |r_rm|
+  inner |>
+    dplyr::transmute(feature1 = label1, group1 = gsub("\n", " ", gsub("-log", "", assay1)),
+                     feature2 = label2, group2 = gsub("\n", " ", gsub("-log", "", assay2)),
+                     r_rm = r, p = p, p_adj = padj_v2)
+}
+
+network_edges(features, corrObj, expand = T, expand_r = 0.45) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/7c.txt"))
+```
+
+
+## Supplementary Figure S17
+
+See [MEFISTO analysis](mefisto.qmd).
+
+## Supplementary Figure S18
+
+Assembled in code (chunk `s18.assemble` below → `figures-pdf/Figure-S18-rmcorr.pdf`,
+`figures-png/Figure-S18-rmcorr.png`); single panels in `out/pdf/s18/`.
+
+### a) Histogram of repeated measures correlation P values (all pairs)
+
+```{r pvaluehist}
+cols <- c("#1b69a1", "#48a0af", "#71b5a9", "#ec6669", "#f39668", "#bd647d", "#832c9b", "#5f70a8")
+
+load(here('out/rmcorr_full.Rdata'))
+corr_full <- corr
+corr <- corr|> 
+  dplyr::filter(padj_v2 < 0.05) |> 
+  dplyr::arrange(padj_v2)
+
+a <- corr_full |> 
+  ggplot(aes(x = p)) +
+  geom_histogram(bins = 300,
+                 fill = 'black') +
+  theme_bw() +
+  theme(axis.title.x = element_markdown(),
+        panel.grid = element_blank()) +
+  labs(x = 'p value<sub>rm</sub>', y = 'count')
+
+```
+
+```{r sourcedata.s18a}
+a$data |> dplyr::select(p) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here("srcdata/s18a.txt"))
+
+```
+
+
+### b) hEpiDISH neutrophil estimate vs neutrophil count
+
+```{r}
+# pair chosen by name, not by row index (row order changes whenever rmcorr_full is regenerated)
+m1 = "Blood haemogram_neutrophils"
+m2 = "Composite methylation scores: blood_hepidish_Neutro"
+lab1 = "Neutrophil count (normalised)"
+lab2 = "hEpidish neutrophil estimate (normalised)"
+b <- rmcorr_plot(m1, m2, lab1, lab2)
+```
+
+```{r sourcedata.s18b}
+# visitId = months since baseline; id links the repeated measures of one participant
+b$data |>
+  dplyr::mutate(id = anon_ids(subjectId, "s18b")) |>
+  dplyr::select(-subjectId) |> dplyr::relocate(id) |> dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here("srcdata/s18b.txt"))
+
+```
+
+### c) Creatinine vs body cellular mass
+
+```{r}
+# pair chosen by name, not by row index (row order changes whenever rmcorr_full is regenerated)
+m1 = "Body composition_bcm"
+m2 = "Functional sports exam_creatinine"
+lab1 = 'Body cellular mass (normalised)'
+lab2 = 'Creatinine (normalised)'
+c <- rmcorr_plot(m1, m2, lab1, lab2)
+```
+
+```{r sourcedata.s18c}
+c$data |>
+  dplyr::mutate(id = anon_ids(subjectId, "s18c")) |>
+  dplyr::select(-subjectId) |> dplyr::relocate(id) |> dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here("srcdata/s18c.txt"))
+
+```
+
+### d) DNAmGrimAge V2 vs neutrophil count
+
+```{r grimage.neutro}
+# pair chosen by name, not by row index (row order changes whenever rmcorr_full is regenerated)
+m1 = "Blood haemogram_neutrophils"
+m2 = "Composite methylation scores: blood_DNAmGrimAgeV2"
+lab1 = "Neutrophil count (normalised)"
+lab2 = "DNAmGrimAge V2 (normalised)"
+d <- rmcorr_plot(m1, m2, lab1, lab2, label_pos = "bottomright") # top-left is crowded in this panel
+```
+
+```{r sourcedata.s18d}
+d$data |>
+  dplyr::mutate(id = anon_ids(subjectId, "s18d")) |>
+  dplyr::select(-subjectId) |> dplyr::relocate(id) |> dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here("srcdata/s18d.txt"))
+
+```
+
+### e) Significant partners of DNAmGrimAge V2
+
+```{r}
+source(here("src/rmcorr_diag.R"))
+e <- rmcorr_diag("DNAmGrimAgeV2", corrObj = corr)
+
+# # not shown:
+# rmcorr_diag("DunedinPACE", corrObj = corr)
+# rmcorr_diag("DamAge", corrObj = corr)
+# rmcorr_diag("AdaptAge", corrObj = corr)
+```
+
+### f) Significant partners of PhenoAge
+
+```{r}
+f <- rmcorr_diag("PhenoAge", corrObj = corr)
+```
+
+### g) Significant partners of fat mass (most connected feature)
+
+```{r}
+m1 <- corr |> dplyr::group_by(measure1) |> dplyr::count()  |> dplyr::ungroup() |> dplyr::filter(n == max(n))
+m2 <- corr |> dplyr::group_by(measure2) |> dplyr::count()  |> dplyr::ungroup() |> dplyr::filter(n == max(n))
+
+g <- rmcorr_diag("fm", corrObj = corr)+
+  labs(subtitle = 'fat mass')
+```
+
+### h) Significant partners of ImmuneAge
+
+```{r}
+h <- rmcorr_diag("ImmAge", corrObj = corr) +
+  labs(subtitle = 'ImmuneAge')
+
+```
+
+### i) Significant partners of Saccharimonadaceae (saliva)
+
+```{r}
+i <- rmcorr_diag("Saccharimonadaceae", corrObj = corr) +
+  labs(subtitle = 'Saccharimonadaceae (saliva)')
+```
+
+```{r sourcedata.s18e-i}
+# one row per plotted dot: partner feature (y axis), colour group, r_rm (x axis) and P (dot size)
+diag_src <- function(p) p$data |>
+  dplyr::transmute(feature = gsub("<sup>|</sup>|<sub>|</sub>", "", measure_cor),
+                   group = gsub("\n", " ", assay_cor),
+                   r_rm = r, p = p) |>
+  dplyr::arrange(dplyr::desc(r_rm))
+
+for (nm in c("e", "f", "g", "h", "i")) {
+  diag_src(get(nm)) |>
+    write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                file = here::here(paste0("srcdata/s18", nm, ".txt")))
+}
+```
+
+### Panel files
+
+```{r}
+# individual panels (assembled figure: see s18.assemble below)
+
+ggsave(a, filename = here("out/pdf/s18/s18a.pdf"), width = 3, height = 3)
+ggsave(b, filename = here("out/pdf/s18/s18b.pdf"), width = 3, height = 3)
+ggsave(c, filename = here("out/pdf/s18/s18c.pdf"), width = 3, height = 3)
+ggsave(d, filename = here("out/pdf/s18/s18d.pdf"), width = 3, height = 3)
+ggsave(e, filename = here("out/pdf/s18/s18e.pdf"), width = 4.5, height = 3)
+ggsave(f, filename = here("out/pdf/s18/s18f.pdf"), width = 4.5, height = 3)
+ggsave(g, filename = here("out/pdf/s18/s18g.pdf"), width = 5.75, height = 7)
+ggsave(h, filename = here("out/pdf/s18/s18h.pdf"), width = 5.75, height = 7)
+ggsave(i, filename = here("out/pdf/s18/s18i.pdf"), width = 4.5, height = 3.5)
+
+
+
+```
+
+### Shared colour legend
+
+```{r s18.legend}
+# Combined colour legend for the S18 layout (panels e-i each carry only their own subset)
+pal <- c()
+for (nm in c("e","f","g","h","i")) {
+  sc <- ggplot_build(get(nm))$plot$scales$get_scales("colour")
+  br <- sc$get_breaks(); v <- sc$map(br); names(v) <- gsub("\n", " ", br)
+  pal <- c(pal, v[!names(v) %in% names(pal)])
+}
+ord <- c("Functional clinical features","Body composition","Routine bloods",
+         "Blood methylation biomarkers","Buccal methylation biomarkers","Immune age",
+         "Flow cytometry: immune cells","Flow cytometry: immune cell stimulation",
+         "Oral microbiome","Gut microbiome","Saliva metabolome","Urine metabolome")
+pal <- pal[intersect(ord, names(pal))]
+leg <- ggplot(data.frame(assay = factor(names(pal), levels = names(pal)), x = 1, y = 1),
+              aes(x, y, colour = assay)) + geom_point(alpha = 0) +
+  scale_colour_manual(values = pal, name = NULL) +
+  guides(colour = guide_legend(override.aes = list(alpha = 1, size = 2.5), ncol = 1)) +
+  theme_void(base_size = 11) +
+  theme(legend.position = "inside", legend.position.inside = c(0, 1), legend.justification = c(0, 1))
+cairo_pdf(here("out/pdf/s18/s18_legend.pdf"), width = 2.6, height = 3.2)
+print(leg)
+dev.off()
+```
+
+### Assembled figure
+
+Same layout as the manuscript figure (a-c / d-f / g-i, shared legend bottom right).
+h (ImmuneAge) now has ~10 links instead of 45 (its own training populations are excluded),
+so it sits next to i above the legend instead of spanning the full bottom row.
+Uses `pal` from the `s18.legend` chunk.
+
+```{r s18.assemble}
+# Shared legend: size key + one colour entry per group (no duplicates across e-i)
+s18_leg <- data.frame(assay = factor(names(pal), levels = names(pal)), x = 0, y = 0, lp = 10) |>
+  ggplot(aes(x, y, colour = assay, size = lp)) +
+  geom_point(alpha = 0) +
+  scale_colour_manual(values = pal, name = NULL) +
+  # same size scale as rmcorr_diag(), so the key matches the dots in e-i
+  scale_size_continuous(range = c(2, 6), limits = c(2, 40), name = "-log10(p value)") +
+  guides(size = guide_legend(order = 1, override.aes = list(alpha = 1)),
+         colour = guide_legend(order = 2, ncol = 1,
+                               override.aes = list(alpha = 1, size = 3))) +
+  theme_void(base_size = 11) +
+  theme(legend.position = "inside",
+        legend.position.inside = c(0.05, 0.95),
+        legend.justification = c(0, 1),
+        legend.box = "horizontal",
+        legend.box.just = "top",
+        legend.spacing.x = unit(8, "mm"))
+
+# free(): each panel keeps its own margins, so the long row labels in g
+# do not push the panels of a and d sideways
+sq <- theme(aspect.ratio = 1)
+noleg <- theme(legend.position = "none")
+
+s18 <- free(a + sq) + free(b + sq) + free(c + sq) +
+  free(d + sq) + free(e + noleg) + free(f + noleg) +
+  free(g + noleg) + free(h + noleg) + free(i + noleg) +
+  s18_leg +
+  plot_layout(design = "
+ABC
+DEF
+GHI
+GJJ",
+              heights = c(1, 1, 1.35, 0.85)) +
+  plot_annotation(tag_levels = list(c(letters[1:9], ""))) &   # no tag on the legend
+  theme(plot.tag = element_text(face = "bold", size = 16))
+
+cairo_pdf(here("figures-pdf/Figure-S18-rmcorr.pdf"), width = 13, height = 16)
+print(s18)
+dev.off()
+
+ggsave(here("figures-png/Figure-S18-rmcorr.png"), s18,
+       width = 13, height = 16, units = "in", dpi = 300)
+```
+
+
+## Supplementary Figure S19
+
+### Network of iron-related features (single panel)
+
+Placed in the Affinity master `figures-ai/s19.af`. Uses `assaylabels`, `grid.col`, `multi_network_diagram()`
+and `network_edges()` from the Fig. 7b/c chunks.
+
+```{r}
+# reload the significant pairs in their saved row order: the S18 chunks sort `corr` by FDR, and the
+# network layout depends on the edge order (the published S19 layout uses the unsorted order)
+load(here("out/rmcorr_full.Rdata"))
+corr <- corr |> dplyr::filter(padj_v2 < 0.05)
+
+features = 'hematocrit|hemoglobin|ferritin|transferrin|transferrinsat|buccal_ic'
+
+corrObj2 <- corr |>
+  dplyr::mutate(assay1_relab = recode(assay1, !!! assaylabels),
+                assay2_relab = recode(assay2, !!! assaylabels)) |> 
+  dplyr::mutate(assay1 = assay1_relab,
+                                 assay2 = assay2_relab) |> 
+  dplyr::mutate(measure1 = case_when(assay1 == 'Blood methylation\nbiomarkers' ~ paste0("blood_", measure1),
+                                     assay1 == 'Buccal methylation\nbiomarkers' ~ paste0("buccal_", measure1),
+                                     assay1 == 'Cervical methylation\nbiomarkers' ~ paste0("cervical", measure1),
+                                     TRUE ~ measure1),
+                measure2 = case_when(assay2 == 'Blood methylation\nbiomarkers' ~ paste0("blood_", measure2),
+                                     assay2 == 'Buccal methylation\nbiomarkers' ~ paste0("buccal_", measure2),
+                                     assay2 == 'Cervical methylation\nbiomarkers' ~ paste0("cervical", measure2),
+                                     TRUE ~ measure2
+                                     ))
+
+cairo_pdf(here("out/pdf/s19/s19.pdf"), width = 11, height = 9)
+multi_network_diagram(features = features,
+                      seed = 3,
+                      corrObj = corrObj2,
+                      expand = F,
+                      expand_r = 0.6)
+dev.off()
+
+```
+
+```{r sourcedata.s19}
+# edge table of the network (network_edges() is defined in the sourcedata.7c chunk)
+network_edges(features, corrObj2, expand = F, expand_r = 0.6) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/s19.txt"))
+```
+
+# Other analyses (not in the figures)
+
+## Bubble plot, I versus K separately (superseded version of Fig. 7a)
 
 * When do significant changes happen in which ome?
 * Reran minimal model on I and K groups separately
@@ -274,6 +777,7 @@ save(t_test, file = here("out/t-tests_bubblesK.Rdata"))
 Put together the bubbles:
 
 ```{r}
+source(here('src/bubble_summary.R'))
 load("out/out_lmm_factor_bubblesI.Rdata")
 load("out/t-tests_bubblesI.Rdata")
 
@@ -297,12 +801,12 @@ dat2 <- rbind(dat2,dat)
 dat <- dat2 |> 
   dplyr::mutate(group = case_when(grepl("Body|Functional|Routine|Skin|Spiro|Subcut|Vascular", assay) ~ "Clinical features",
                                   grepl("Blood|Immune|Flow", assay) ~ "Blood omics",
-                                  grepl("Buccal|Saliva", assay) ~ "Oral omics",
-                                  grepl("Cervical", assay) ~ "Cervix omics",
-                                  grepl("Stool", assay) ~ "Stool omics",
+                                  grepl("Buccal|Saliva|Oral", assay) ~ "Oral omics",
+                                  grepl("Cervical", assay) ~ "Cervical omics",
+                                  grepl("Stool|Gut", assay) ~ "Gut omics",
                                   grepl("Urine", assay) ~ "Urine omics"),
                 group = stringr::str_wrap(group, width = 1),
-                group = factor(group, levels = c("Clinical\nfeatures", "Blood\nomics", "Oral\nomics", "Cervix\nomics", "Stool\nomics" ,"Urine\nomics")))
+                group = factor(group, levels = c("Clinical\nfeatures", "Blood\nomics", "Oral\nomics", "Cervical\nomics", "Gut\nomics" ,"Urine\nomics")))
 
 bubble_plot <- dat |> 
   ggplot(aes(x = visitId, y = assay,
@@ -355,7 +859,7 @@ bubble_plot <- dat |>
 #   coord_cartesian(clip = 'off')
 ```
 
-#### a_3) Potential diagram - up/down by feature? (not used/archive)
+## Potential diagram: up/down by feature (not used)
 
 ```{r}
 # Select variables to keep
@@ -378,9 +882,13 @@ diagram_summary <- function(lmmdat, t_test, vars){
                                     grepl("vifat|scfat", Feature) ~ "Subcutaneous and visceral fat",
                                     !is.na(assay2) ~ assay2,
                                     TRUE ~ assay)) |> 
-    dplyr::select(assay, Feature, contains(c("p.value_visitId", "estimate"))) |> 
-    dplyr::mutate(assay = gsub(": families", "", assay)) |> 
-    dplyr::filter(!grepl("ASVs|metabolome", assay)) |> 
+    dplyr::select(assay, Feature, contains(c("p.value_visitId", "estimate"))) |>
+    dplyr::mutate(assay = gsub(": families", "", assay)) |>
+    # Display labels (atlas terminology): gut/oral microbiome; data keys stay Stool/Saliva
+    dplyr::mutate(assay = dplyr::case_when(assay == "Saliva microbiome" ~ "Oral microbiome",
+                                           assay == "Stool microbiome" ~ "Gut microbiome",
+                                           TRUE ~ assay)) |>
+    dplyr::filter(!grepl("ASVs|metabolome", assay)) |>
     dplyr::select(-contains(c("age", "bmi")))
   
   dat_m <- t_test |> 
@@ -413,364 +921,7 @@ diagram_summary <- function(lmmdat, t_test, vars){
 }
 ```
 
-### b) Repeated measures: interaction
-
-```{r rmcorr.interaction}
-load("out/rmcorr_full.Rdata")
-corr <- corr |>
-  # dplyr::mutate(padj_v3 = p.adjust(p, method = 'fdr')) |> 
-  # dplyr::fil(padj_v3 < 0.05)
-  dplyr::filter(padj_v2 < 0.05)
-
-# Relabel assays for this specific plot
-assaylabels <- c("Flow cytometry: white blood cell staining" = "Flow cytometry:\nimmune cells",
-                   "Flow cytometry: T cell staining" = "Flow cytometry:\nimmune cells",
-                   "Flow cytometry: stimulated T cells" = "Flow cytometry:\nimmune cell stimulation",
-                   "Flow cytometry: unstimulated T cells" = "Flow cytometry:\nimmune cell stimulation",
-                   "Blood haemogram" = "Routine\nbloods",
-                   "Skin histology and transepidermal water loss assay" = "Clinical\nmeasures",
-                   "Body composition" = "Body\ncomposition",
-                   "Vascular and body sonography" = "Clinical\nmeasures",
-                 'Functional sports exam' = "Clinical\nmeasures",
-                   "Composite methylation scores: buccal" = "Buccal\nmethylation",
-                   "Composite methylation scores: cervical" = "Cervical\nmethylation",
-                   "Composite methylation scores: blood" = "Blood\nmethylation",
-                   "Urine nuclear magnetic resonance: normalized" = "Urine\nmetabolome",
-                   "Saliva nuclear magnetic resonance: normalized" = "Saliva\nmetabolome",
-                   "Saliva nuclear magnetic resonance: normalized-log" = "Saliva\nmetabolome-log",
-                   "Urine nuclear magnetic resonance: normalized-log" = "Urine\nmetabolome-log",
-                   "Saliva microbiome: families" = "Saliva\nmicrobiome",
-                   "Stool microbiome: families" = "Stool\nmicrobiome",
-                   "Immune age: general" = "Immune\nage",
-                   "ImmuneSMK" = 'ImmuneSMK')
-
-# get into correct format for chord Diagram
-corrdiag <- corr |> 
-  dplyr::mutate(assay1_relab = recode(assay1, !!! assaylabels),
-                assay2_relab = recode(assay2, !!! assaylabels)) |> 
-  
-  dplyr::mutate(assay1 = assay1_relab, 
-                assay2 = assay2_relab) |> 
-  dplyr::select(assay1, assay2, r) |> 
-  dplyr::rename(cor = r)
-
-# Colour assignment
-col12 <- grDevices::colorRampPalette(cols[c(8, 1,2,3,5,4,6,7)])(13)
-
-grid.col = c("Flow cytometry:\nimmune cells" = col12[11],
-             "Immune\nage" = col12[10],
-             "Routine\nbloods" = col12[9],
-             "Body\ncomposition" = col12[8],
-             "Clinical\nmeasures" = col12[7],
-             "Cervical\nmethylation" = col12[6],
-             "Buccal\nmethylation" = col12[5],
-             "Blood\nmethylation" = col12[4],
-             "Saliva\nmicrobiome" = col12[3],
-             "Stool\nmicrobiome" = col12[2],
-             "Urine\nmetabolome" = col12[1],
-             "Saliva\nmetabolome" = col12[12],
-             "Flow cytometry:\nimmune cell stimulation" = col12[13])
-
-# Gaps
-gaps = c("Flow cytometry:\nimmune cells" = 3,
-         "Immune\nage" = 3,
-         "Routine\nbloods" = 12,
-         "Body\ncomposition" = 3,
-         "Clinical\nmeasures" = 12,
-         "Cervical\nmethylation" = 3,
-         "Buccal\nmethylation" = 3,
-         "Blood\nmethylation" = 12,
-         "Saliva\nmicrobiome" = 3,
-         "Stool\nmicrobiome" = 12,
-         "Urine\nmetabolome" = 3,
-         "Saliva\nmetabolome" = 12,
-         "Flow cytometry:\nimmune cell stimulation" = 3)
-
-# Order
-order = names(grid.col)
-# col12 <- grDevices::colorRampPalette(cols[c(8, 1,2,3,5,4,6,7)])(13)
-# grid.col = c("ImmuneSMK" = col12[1],
-#              "Flow cytometry:\nimmune cells" = col12[13],
-#              "Immune\nage" = col12[12],
-#              "Routine\nbloods" = col12[11],
-#              "Body\ncomposition" = col12[10],
-#              "Functional\nclinical measures" = col12[9],
-#              "Cervical\nmethylation" = col12[8],
-#              "Buccal\nmethylation" = col12[7],
-#              "Blood\nmethylation" = col12[6],
-#              "Saliva\nmicrobiome" = col12[5],
-#              "Stool\nmicrobiome" = col12[4],
-#              "Urine\nmetabolome" = col12[3],
-#              "Saliva\nmetabolome" = col12[2])
-
-
-
-# x <- corr2[grepl("methylation", corr2$assay1) & grepl("methylation", corr2$assay2),] # only one overlap for methylation
-
-# Print
-cairo_pdf(here("out/pdf/6b.pdf"), width = 8, height = 8)
-  circos.par(gap.after = gaps)
-  chordDiagram(corrdiag,
-               grid.col = grid.col,
-               order = order,
-               annotationTrack = "grid",
-               preAllocateTracks = list(track.height = max(strwidth(c(corrdiag$assay1, corrdiag$assay2)))))
-  # we go back to the first track and customize sector labels
-  circos.track(track.index = 1, panel.fun = function(x, y) {
-    circos.text(CELL_META$xcenter, CELL_META$ylim[1], CELL_META$sector.index, 
-                facing = "clockwise", niceFacing = TRUE, adj = c(0, 0.5),cex = 0.9)
-  }, bg.border = NA) # here set bg.border to NA is important
-  circos.clear()
-dev.off()
-```
-
-```{r}
-corrdiag |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/7b.txt')
-
-```
-
-### c) Network diagram (methylation features)
-
-```{r network.diag}
-source(here("src/multi_network_diagram.R"))
-
-corrObj <- corr |>
-  dplyr::mutate(assay1_relab = recode(assay1, !!! assaylabels),
-                assay2_relab = recode(assay2, !!! assaylabels)) |> 
-  dplyr::mutate(assay1 = assay1_relab,
-                                 assay2 = assay2_relab) |> 
-  dplyr::mutate(measure1 = case_when(assay1 == 'Blood\nmethylation' ~ paste0("blood_", measure1),
-                                     assay1 == 'Buccal\nmethylation' ~ paste0("buccal_", measure1),
-                                     assay1 == 'Cervical\nmethylation' ~ paste0("cervical", measure1),
-                                     TRUE ~ measure1),
-                measure2 = case_when(assay2 == 'Blood\nmethylation' ~ paste0("blood_", measure2),
-                                     assay2 == 'Buccal\nmethylation' ~ paste0("buccal_", measure2),
-                                     assay2 == 'Cervical\nmethylation' ~ paste0("cervical", measure2),
-                                     TRUE ~ measure2
-                                     ))
-
-features = 'PhenoAge|CausAge|DamAge|AdaptAge|AgeAccel|DunedinPACE|index_OC|index_mQTL|buccal_BC|index_BC|buccal_globalMethylation_line1'
-
-# Note: uses corr and grid.col from previous interaction plot, make sure these exist
-
-cairo_pdf(here("out/pdf/6c.pdf"), width = 11, height = 9)
-multi_network_diagram(features = features,
-                      seed = 2,
-                      corrObj = corrObj,
-                      expand = T,
-                      # layout = layout.kamada.kawai,
-                      # layout = layout.spring,
-                      expand_r = 0.45)
-dev.off()
-
-
-```
-
-
-## Supplementary Figure 17
-
-see [mefisto analysis helper](mefisto.qmd)
-
-## Supplementary Figure 18
-
-### a) p value histogram
-
-```{r pvaluehist}
-cols <- c("#1b69a1", "#48a0af", "#71b5a9", "#ec6669", "#f39668", "#bd647d", "#832c9b", "#5f70a8")
-
-load(here('out/rmcorr_full.Rdata'))
-corr_full <- corr
-corr <- corr|> 
-  dplyr::filter(padj_v2 < 0.05) |> 
-  dplyr::arrange(padj_v2)
-
-a <- corr_full |> 
-  ggplot(aes(x = p)) +
-  geom_histogram(bins = 300,
-                 fill = 'black') +
-  theme_bw() +
-  theme(axis.title.x = element_markdown(),
-        panel.grid = element_blank()) +
-  labs(x = 'p value<sub>rm</sub>', y = 'count')
-
-```
-
-```{r sourcedata.histogram}
-a$data |> dplyr::select(p) |>
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s18a.txt')
-
-```
-
-
-### b) hEpidish neutro and Neutrophils
-
-```{r}
-ind = 1
-m1 = paste0(corr$assay1[ind],"_", corr$measure1[ind])
-m2 = paste0(corr$assay2[ind],"_", corr$measure2[ind])
-lab1 = "Neutrohil count (normalised)"
-lab2 = "hEpidish neutrophil estimate (normalised)"
-b <- rmcorr_plot(m1, m2, lab1, lab2)
-```
-
-```{r sourcedata.b}
-b$data |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> dplyr::arrange(id)|>
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s18b.txt')
-
-```
-
-### c) BCM/Creatinine
-
-```{r}
-ind = 459
-m1 = paste0(corr$assay1[ind],"_", corr$measure1[ind])
-m2 = paste0(corr$assay2[ind],"_", corr$measure2[ind])
-lab1 = 'Body cellular mass (normalised)'
-lab2 = 'Creatinine (normalised)'
-c <- rmcorr_plot(m1, m2, lab1, lab2)
-```
-
-```{r sourcedata.c}
-c$data |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> dplyr::arrange(id)|>
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s18c.txt')
-
-```
-
-### d) GrimAge and Neutrophils
-
-```{r grimage.neutro}
-ind = 37
-m1 = paste0(corr$assay1[ind],"_", corr$measure1[ind])
-m2 = paste0(corr$assay2[ind],"_", corr$measure2[ind])
-lab1 = "Neutrohil count (normalised)"
-lab2 = "DNAmGrimAge V2 (normalised)"
-d <- rmcorr_plot(m1, m2, lab1, lab2)
-```
-
-```{r sourcedata.c}
-d$data |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> dplyr::arrange(id)|>
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s18d.txt')
-
-```
-
-### e) GrimAge diagram
-
-```{r}
-source(here("src/rmcorr_diag.R"))
-e <- rmcorr_diag("DNAmGrimAgeV2", corrObj = corr)
-
-# # not shown:
-# rmcorr_diag("DunedinPACE", corrObj = corr)
-# rmcorr_diag("DamAge", corrObj = corr)
-# rmcorr_diag("AdaptAge", corrObj = corr)
-```
-
-### f) PhenoAge diagram
-
-```{r}
-f <- rmcorr_diag("PhenoAge", corrObj = corr)
-```
-
-### g) Features with most connections: bmi
-
-```{r}
-m1 <- corr |> dplyr::group_by(measure1) |> dplyr::count()  |> dplyr::ungroup() |> dplyr::filter(n == max(n))
-m2 <- corr |> dplyr::group_by(measure2) |> dplyr::count()  |> dplyr::ungroup() |> dplyr::filter(n == max(n))
-
-g <- rmcorr_diag("fm", corrObj = corr)+
-  labs(subtitle = 'fat mass')
-h <- rmcorr_diag("ImmAge", corrObj = corr) +
-  labs(subtitle = 'ImmuneAge')
-
-```
-
-### h) Sacchari
-
-```{r}
-i <- rmcorr_diag("Saccharimonadaceae", corrObj = corr) +
-  labs(subtitle = 'Saccharimonadaceae (saliva)')
-```
-
-```{r}
-design <- "
-ABC
-DEF
-GHI
-GHI"
-
-plot <- (a+b+c+d+e+f+g+h + i) + plot_layout(design = design,
-                                                       guides = 'collect') +
-  plot_annotation(tag_levels = 'a')&
-    theme(plot.tag = element_text(face = 'bold'))
-
-cairo_pdf(here("out/pdf/e-integration.pdf"), width = 22,
-          height = 17)
-plot
-dev.off()
-
-
-# individual
-
-ggsave(a, filename = 'out/pdf/s18a.pdf', width = 3, height = 3)
-ggsave(b, filename = 'out/pdf/s18b.pdf', width = 3, height = 3)
-ggsave(c, filename = 'out/pdf/s18c.pdf', width = 3, height = 3)
-ggsave(d, filename = 'out/pdf/s18d.pdf', width = 3, height = 3)
-ggsave(e, filename = 'out/pdf/s18e.pdf', width = 4.5, height = 3)
-ggsave(f, filename = 'out/pdf/s18f.pdf', width = 4.5, height = 3)
-ggsave(g, filename = 'out/pdf/s18g.pdf', width = 5.75, height = 7)
-ggsave(h, filename = 'out/pdf/s18h.pdf', width = 5.75, height = 7)
-ggsave(i, filename = 'out/pdf/s18i.pdf', width = 4.5, height = 3.5)
-
-
-
-```
-
-
-## Supplementary Figure 19
-
-```{r}
-features = 'hematocrit|hemoglobin|ferritin|transferrin|transferrinsat|buccal_ic'
-
-corrObj2 <- corr |>
-  dplyr::mutate(assay1_relab = recode(assay1, !!! assaylabels),
-                assay2_relab = recode(assay2, !!! assaylabels)) |> 
-  dplyr::mutate(assay1 = assay1_relab,
-                                 assay2 = assay2_relab) |> 
-  dplyr::mutate(measure1 = case_when(assay1 == 'Blood\nmethylation' ~ paste0("blood_", measure1),
-                                     assay1 == 'Buccal\nmethylation' ~ paste0("buccal_", measure1),
-                                     assay1 == 'Cervical\nmethylation' ~ paste0("cervical", measure1),
-                                     TRUE ~ measure1),
-                measure2 = case_when(assay2 == 'Blood\nmethylation' ~ paste0("blood_", measure2),
-                                     assay2 == 'Buccal\nmethylation' ~ paste0("buccal_", measure2),
-                                     assay2 == 'Cervical\nmethylation' ~ paste0("cervical", measure2),
-                                     TRUE ~ measure2
-                                     ))
-
-cairo_pdf(here("out/pdf/s19.pdf"), width = 11, height = 9)
-multi_network_diagram(features = features,
-                      seed = 3,
-                      corrObj = corrObj2,
-                      expand = F,
-                      expand_r = 0.6)
-dev.off()
-
-```
-
-
-
-## Additional analysis: ASVs
+## Additional analysis: ASVs (not in the figures)
 
 ```{r}
 # Loading repeated measures correlation
@@ -795,18 +946,18 @@ corr <- rm |> dplyr::filter(!assay1 %in% c('visitId') & !assay2 %in% c('visitId'
 assaylabels <- c("Flow cytometry: white blood cell staining" = "Flow cytometry:\nimmune cells",
                  "Flow cytometry: T cell staining" = "Flow cytometry:\nimmune cells",
                  "Blood haemogram" = "Routine\nbloods",
-                 "Skin histology and transepidermal water loss assay" = "Functional\nclinical measures",
+                 "Skin histology and transepidermal water loss assay" = "Functional\nclinical features",
                  "Body composition" = "Body\ncomposition",
-                 "Vascular and body sonography" = "Functional\nclinical measures",
-                 "Composite methylation scores: buccal" = "Buccal\nmethylation",
-                 "Composite methylation scores: cervical" = "Cervical\nmethylation",
-                 "Composite methylation scores: blood" = "Blood\nmethylation",
+                 "Vascular and body sonography" = "Functional\nclinical features",
+                 "Composite methylation scores: buccal" = "Buccal methylation\nbiomarkers",
+                 "Composite methylation scores: cervical" = "Cervical methylation\nbiomarkers",
+                 "Composite methylation scores: blood" = "Blood methylation\nbiomarkers",
                  "Urine nuclear magnetic resonance: normalized" = "Urine\nmetabolome",
                  "Saliva nuclear magnetic resonance: normalized" = "Saliva\nmetabolome",
                  "Saliva nuclear magnetic resonance: normalized-log" = "Saliva\nmetabolome-log",
                  "Urine nuclear magnetic resonance: normalized-log" = "Urine\nmetabolome-log",
-                 "Saliva microbiome: families" = "Saliva\nmicrobiome",
-                 "Stool microbiome: families" = "Stool\nmicrobiome",
+                 "Saliva microbiome: families" = "Oral\nmicrobiome",
+                 "Stool microbiome: families" = "Gut\nmicrobiome",
                  "Immune age: general" = "Immune\nage")
 
 
@@ -817,19 +968,19 @@ corr <- corr |>
 
 corr <- corr |> 
   dplyr::mutate(assay1 = case_when((grepl("exam", assay1) & !grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure1)) ~ "Routine\nbloods",
-                                   ((grepl("exam", assay1) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure1)) | grepl("pwv|imt|plaque", measure1)) ~ "Functional\nclinical measures",
+                                   ((grepl("exam", assay1) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure1)) | grepl("pwv|imt|plaque", measure1)) ~ "Functional\nclinical features",
                                    grepl("bmi|weight|scfat|vifat|bcm|ecw|fm", measure1) ~ "Body\ncomposition",
                                    TRUE ~ assay1),
                 assay2 = case_when((grepl("exam", assay2) & !grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure2)) ~ "Routine\nbloods",
-                                   ((grepl("exam", assay2) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure2)) | grepl("pwv|imt|plaque", measure2)) ~ "Functional\nclinical measures",
+                                   ((grepl("exam", assay2) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure2)) | grepl("pwv|imt|plaque", measure2)) ~ "Functional\nclinical features",
                                    grepl("bmi|weight|scfat|vifat|bcm|ecw|fm", measure2) ~ "Body\ncomposition",
                                    TRUE ~ assay2))
 
 # Filter obvious 'self correlations'
 corr <- corr |>
   dplyr::filter(assay1 != assay2 & !(assay1 == 'Immune\nage' & grepl("cytometry", assay2)) & !(assay2 == 'Immune\nage' & grepl("cytometry", assay1))) |>
-  dplyr::filter(!(grepl("Saliva\nmicrobiome", assay1) & grepl("Saliva\nmicrobiome", assay2))) |> 
-  dplyr::filter(!(grepl("Stool\nmicrobiome", assay1) & grepl("Stool\nmicrobiome", assay2))) |> 
+  dplyr::filter(!(grepl("Oral\nmicrobiome", assay1) & grepl("Oral\nmicrobiome", assay2))) |>
+  dplyr::filter(!(grepl("Gut\nmicrobiome", assay1) & grepl("Gut\nmicrobiome", assay2))) |>
   dplyr::filter(!(grepl("Saliva\nmetabolome", assay1) & grepl("Saliva\nmetabolome", assay2))) |> 
   dplyr::filter(!(grepl("Urine\nmetabolome", assay1) & grepl("Urine\nmetabolome", assay2)))
 
@@ -889,5 +1040,3 @@ lab2 = m2
 rmcorr_plot(m1, m2, lab1, lab2)
 
 ```
-
-:::

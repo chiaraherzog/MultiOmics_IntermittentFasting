@@ -29,6 +29,16 @@ summary_lmm <- function(dat,
   
   cat("Starting. You are using **", cores, "** cores and are looping over ", length(variables), " variables.\n", sep = "")
   
+  # Mapping of list names below to the model numbering used in the manuscript (Table 2):
+  #   "Minimal model"                        -> Model 1 (time model)
+  #   "Basic model with BMI"                 -> Model 2 (compliance model)
+  #   "Intervention (higher compliance)"     -> Model 3 (supplement model)
+  #   "Basic model with BMI and BMI change"  -> Model 4 (dBMI-adjusted model)
+  #   helper-bmi.qmd lm                      -> Model 5 (baseline-predictor model)
+  #   dropout-association.qmd glm            -> Model 6 (dropout model)
+  #   "Menopause general"/"Menopause interaction" -> Models 7a/7b
+  #   medication.qmd general/interaction     -> Models 8a/8b
+
   # Set up variables
   if(is.null(models) & is.null(timeType)){
     stop("[SETUP ERROR!]\nNo models or default time type defined.\nPlease provide either a list of models to run or set timeType to continuous or factor.")

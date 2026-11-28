@@ -1,5 +1,5 @@
 ---
-title: "Dropout predictors"
+title: "Dropout predictors (Results text; no figure)"
 format:
   html:
     toc: true
@@ -13,7 +13,7 @@ knitr::opts_chunk$set(echo = T, message = F, warning = F, eval = F)
 ```
 
 
-```{r libs, eval = T}
+```{r libs}
 library(dplyr)
 library(lmerTest)
 library(lme4)
@@ -164,7 +164,7 @@ load("data/data_normalized_baseline.Rdata")
 data <- data[,data$visitId=='M2' & data$interventionId != 'S',]
 
 # long format with basic annotation
-df <- as.data.frame(longFormat(data,
+df <- as.data.frame(longForm(data,
                                colData = c("age_at_consent", "interventionId", "subjectId", "visitId", "time",
                                                  'compliance', 'supplement',
                                                  'bmi_at_consent',
@@ -175,7 +175,13 @@ df <- as.data.frame(longFormat(data,
                 dropout = factor(dropout, levels = c("no", "yes")))
 
 # Filter variables: (see wilcoxon-tests.qmd for how this was generated:)
+# Same feature set as the baseline analysis (no ASVs/CLR families, no adjusted ImmuneAge)
 load(here("src/vars.Rdata"))
+vars <- vars|> dplyr::filter(!assay %in% c("Stool microbiome: ASVs",
+                                             "Saliva microbiome: ASVs",
+                                             "Stool microbiome: families_clr",
+                                             "Saliva microbiome: families_clr")) |> 
+  dplyr::filter(x != 'ImmAge_gen_adj') 
 
 # remove S and any non M0-M6
 df <- df |>
@@ -191,7 +197,7 @@ rm(data);gc()
 data_M2  <- df |> dplyr::arrange(subjectId)
 
 # Keep variables for which we have n >= 5 in each group
-data_M2_filtered <- data_baseline |>
+data_M2_filtered <- data_M2 |>
   dplyr::group_by(rowname) |> 
   filter(sum(dropout == 'yes') >= 5) |> 
   ungroup()
@@ -204,9 +210,16 @@ results_logistic_M2_basic <- evaluate_dropout_association(data_M2_filtered, meth
 
 results_logistic_M2_with_bmi <- evaluate_dropout_association(data_M2_filtered, method = "logistic",
                                                           model_covariates = 'value + bmi_at_consent')
+
+# FDR correction within data layer for all four result sets
+# (results_logistic_basic was already corrected above)
+results_logistic_with_bmi <- FDRcorr(results_logistic_with_bmi)
+results_logistic_M2_basic <- FDRcorr(results_logistic_M2_basic)
+results_logistic_M2_with_bmi <- FDRcorr(results_logistic_M2_with_bmi)
 ```
 
-* No features have a significant association with dropout after multiple testing correction. Report in text in manuscript.
+* Baseline: no features have a significant association with dropout after multiple testing correction.
+* Change at M2: see the FDR-adjusted results (`_adj` columns) for features whose early change is associated with dropout.
 
 ```{r save.outcome}
 save(results_logistic_basic, results_logistic_with_bmi,

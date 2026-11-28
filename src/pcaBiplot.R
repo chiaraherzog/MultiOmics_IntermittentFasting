@@ -33,7 +33,7 @@ pcaBiplot <- function(pc.object, df.wide,
   # Generate 
   
   lab_pcx <- paste0('<b>PC', dim.x, '</b> (', round(pc.object$eig[dim.x, 2],2), '% of variance)')
-  lab_pcy <- paste0('<b>PC2', dim.y, '</b> (', round(pc.object$eig[dim.y, 2],2), '% of variance)')
+  lab_pcy <- paste0('<b>PC', dim.y, '</b> (', round(pc.object$eig[dim.y, 2],2), '% of variance)')
   
   plot <- factoextra::fviz_pca_biplot(pc.object,
                                       label = 'var',
@@ -58,14 +58,14 @@ pcaBiplot <- function(pc.object, df.wide,
       stat_ellipse(aes(group = df.wide[[colour.by]],
                        colour = df.wide[[colour.by]])) +
       theme_bw() +
-      guides(fill = element_blank()) +
+      guides(fill = "none") +
       scale_colour_manual(name = 'month',
                           values = colours,
                           aesthetics = c('fill', 'colour')) +
       theme(axis.title.y = element_markdown(),
             axis.title.x = element_markdown(),
-            legend.position = "inside",
-            legend.position.inside = c(0.1, 0.2),
+            legend.position = "top",
+            legend.margin = margin(0, 0, 0, 0),
             legend.key.height= unit(0.5, 'cm'),
             legend.key.width= unit(0.5, 'cm'),
             legend.background = element_blank(),
@@ -82,14 +82,14 @@ pcaBiplot <- function(pc.object, df.wide,
       stat_ellipse(aes(group = df.wide[[colour.by]],
                        colour = df.wide[[colour.by]])) +
       theme_bw() +
-      guides(fill = element_blank()) +
+      guides(fill = "none") +
       scale_colour_manual(name = 'month',
                           values = cols[c(2, 1, 4, 5)],
                           aesthetics = c('fill', 'colour')) +
       theme(axis.title.y = element_markdown(),
             axis.title.x = element_markdown(),
-            legend.position = "inside",
-            legend.position.inside = c(0.1, 0.2),
+            legend.position = "top",
+            legend.margin = margin(0, 0, 0, 0),
             legend.key.height= unit(0.5, 'cm'),
             legend.key.width= unit(0.5, 'cm'),
             legend.background = element_blank(),
@@ -99,6 +99,10 @@ pcaBiplot <- function(pc.object, df.wide,
            x = lab_pcx,
            y = lab_pcy)
   }
+  
+  # draw loading arrows and their labels on top of the sample points/paths (legibility)
+  is_top <- vapply(plot$layers, function(l) inherits(l$geom, c("GeomTextRepel", "GeomText", "GeomSegment")), logical(1))
+  plot$layers <- c(plot$layers[!is_top], plot$layers[is_top])
   
   return(plot)
 }

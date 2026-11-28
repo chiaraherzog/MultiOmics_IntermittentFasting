@@ -1,5 +1,5 @@
 ---
-title: "Overview data (F1, Fig. S1-3)"
+title: "Study overview (Fig. 1, Supplementary Figs. S1–S3)"
 format:
   html:
     toc: true
@@ -8,27 +8,25 @@ format:
     code-tools: true
 ---
 
-::: {.panel-tabset}
-
 # Figures
 
 ::: {.panel-tabset}
 
-## Main figure 1
+## Figure 1
 
-![](figures-png/figure1-overview.png)
+![](figures-png/Figure-1-Overview.png)
 
-## Supplementary Figure 1
+## Supplementary Figure S1
 
-![](figures-png/figure-s1.png)
+![](figures-png/Figure-S1-Intervention.png)
 
-## Supplementary Figure 2
+## Supplementary Figure S2
 
-![](figures-png/figure-s2.png)
+![](figures-png/Figure-S2-UpSetPlot.png)
 
-## Supplementary Figure 3
+## Supplementary Figure S3
 
-![](figures-png/figure-s3.png)
+![](figures-png/Figure-S3-Variability-PCA.png)
 
 :::
 
@@ -69,12 +67,13 @@ names(labels) <- c("I", "K")
 
 ```{r path}
 here::i_am("fig1-overview.qmd")
-db_path <- fs::path_expand("~/Dropbox/")
+db_path <- fs::path_expand("~/Dropbox-EUTOPSTeam/Chiara/")
+source(here::here("src/anonymise_ids.R")) # anon_ids() for source data
 ```
 
-## Main figure
+## Figure 1
 
-### a) Appointments
+### a) Study appointments (schematic drawn in the layout)
 
 ```{r appointments, fig.width = 7.25, fig.height = 2.25, eval = F}
 load(here(db_path, "data/tirolgesund/pheno/appointments.Rdata"))
@@ -138,7 +137,7 @@ print(apt)
 ```
 
 ```{r print.apt, eval = F}
-cairo_pdf(here("out/pdf/1a.pdf"),
+cairo_pdf(here("out/pdf/fig1/1a.pdf"),
           width = 4.5,
           height = 4.25)
 plot(apt)
@@ -146,15 +145,15 @@ dev.off()
 ```
 
 ```{r sourcedata.apt, eval = F}
+# t = study day relative to baseline; one row per appointment
 out <- appointments |>
   dplyr::filter(interventionId != "S" & !visitId %in% c("M12", "M18")) |>
-  dplyr::select(subjectId, visitId, t, visitType, dropout) |>
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> 
-  dplyr::arrange(id)
+  dplyr::mutate(id = anon_ids(subjectId, "1a")) |>
+  dplyr::select(id, interventionId, visitId, t, visitType) |>
+  dplyr::arrange(id, t)
 
 out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/1a.txt')
+                   file = here::here("srcdata/1a.txt"))
 ```
 
 ### b) Intervention compliance (longitudinal)
@@ -207,7 +206,7 @@ compliance2 <- compliance2_df |>
 ```
 
 ```{r print.compliance.overall, eval = F}
-cairo_pdf(here("out/pdf/1b.pdf"),
+cairo_pdf(here("out/pdf/fig1/1b.pdf"),
           width = 3,
           height = 2)
 plot(compliance2)
@@ -216,12 +215,13 @@ dev.off()
 
 ```{r sourcedata.compliance.long, eval = F}
 out <- compliance2_df |>
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-c(subjectId, shape)) |> 
-  dplyr::arrange(id)
+  dplyr::mutate(id = anon_ids(subjectId, "1b")) |>
+  dplyr::select(id, interventionId, visitId, comprate_longitudinal) |>
+  dplyr::distinct() |> # compliance2_df has duplicate rows (two dropout-shape rows per visit)
+  dplyr::arrange(id, visitId)
 
 out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/1b.txt')
+                   file = here::here("srcdata/1b.txt"))
 ```
 
 ### c) Intervention compliance (overall)
@@ -260,7 +260,7 @@ compliance1 <- compliance1_df |>
 ```
 
 ```{r print.compliance.longitudinal, eval = F}
-cairo_pdf(here("out/pdf/1c.pdf"),
+cairo_pdf(here("out/pdf/fig1/1c.pdf"),
           width = 2,
           height = 2)
 plot(compliance1)
@@ -319,7 +319,7 @@ compcat <- tmp |>
 ```
 
 ```{r print.compcat, eval = F}
-cairo_pdf(here("out/pdf/1d.pdf"),
+cairo_pdf(here("out/pdf/fig1/1d.pdf"),
           width = 2.3,
           height = 1.8)
 plot(compcat)
@@ -328,15 +328,18 @@ dev.off()
 
 
 ```{r sourcedata.compliance.all, eval = F}
+# panels c (overall compliance rate) and d (compliance category); `data` = M0 rows of completers (chunk above)
 out <- compliance1_df |>
-  dplyr::select(-c(subjectId, shape, color))
+  dplyr::left_join(dplyr::select(data, subjectId, compliance), by = "subjectId") |>
+  dplyr::select(interventionId, comprate, compliance) |>
+  dplyr::arrange(interventionId, compliance, comprate)
 
 out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/1cd.txt')
+                   file = here::here("srcdata/1cd.txt"))
 ```
 
 
-### e) ICC
+### e) Intraclass correlation (ICC) by data layer
 
 ```{r icc, eval = F}
 load(here("out/variance_partition_df_var_revised.Rdata"))
@@ -358,11 +361,21 @@ df.var.1 <- df.var |>
                                   grepl("magnetic", assay) & grepl("Urine", assay) ~ "Urine metabolome",
                                   grepl("haemogram", assay) | (grepl("exam", assay) & !grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", featureid)) ~ "Routine bloods",
                                   (grepl("exam", assay) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", featureid)) | (grepl("sono", assay) & grepl("pwv|imt|plaque", featureid)) ~ "Functional clinical features",
-                                  grepl("bmi|weight|scfat|vifat|bcm|ecw|fm", featureid) ~ "Body composition",
+                                  # match on assay too: ASV IDs can contain 'fm', 'bcm', ... (e.g. ASV_30n_ayt_9fm)
+                                  grepl("Body composition|sono", assay) & grepl("bmi|weight|scfat|vifat|bcm|ecw|fm", featureid) ~ "Body composition",
+                                  # Display labels (2026-11-15): community-anchored gut/oral;
+                                  # underlying assay keys stay Stool/Saliva microbiome
+                                  grepl("Stool microbiome: ASVs", assay) ~ "Gut microbiome: ASVs",
+                                  grepl("Stool microbiome: families", assay) ~ "Gut microbiome: families",
+                                  grepl("Saliva microbiome: ASVs", assay) ~ "Oral microbiome: ASVs",
+                                  grepl("Saliva microbiome: families", assay) ~ "Oral microbiome: families",
+                                  grepl("Composite methylation scores: blood", assay) ~ "Blood methylation biomarkers",
+                                  grepl("Composite methylation scores: buccal", assay) ~ "Buccal methylation biomarkers",
+                                  grepl("Composite methylation scores: cervical", assay) ~ "Cervical methylation biomarkers",
                                   TRUE ~ assay),
                 
                 # Formatting of text
-                assay = ifelse(grepl("bloods|metabolome|clinical|composition", assay), paste0("<b>", assay, "</b>"),
+                assay = ifelse(grepl("bloods|metabolome|clinical|composition|biomarkers", assay), paste0("<b>", assay, "</b>"),
                                paste0("<b>", gsub("[:]", "</b>:", assay)))) |> 
   dplyr::mutate(assay = forcats::fct_reorder(assay, icc, .na_rm = T)) 
 
@@ -373,7 +386,7 @@ df.var.1 |> dplyr::group_by(assay) |>
   dplyr::arrange(dplyr::desc(med))
 
 
-iccplot <- df.var.1 |> 
+iccplot <- df.var.1 |>
   ggplot(aes(y = assay,
              x = icc)) +
   ggbeeswarm::geom_quasirandom(aes(colour = assay),
@@ -392,24 +405,18 @@ iccplot <- df.var.1 |>
                       aesthetics = c('colour', 'fill')) +
   coord_cartesian(xlim = c(0, 1))
 
-# # save colours for re-use elsewhere
+# # save colours for re-use elsewhere (panel f, S3, rmcorr_plot)
+# Colours follow the ICC rank gradient of panel e; names are taken from the actual level
+# order (a hard-coded name list here went stale when the ranking changed).
 levels <- levels(df.var.1$assay)
 cols2 <- grDevices::colorRampPalette(cols[c(8, 1,2,3,5,4,6,7)])(14)
 names(cols2) = gsub("<b>|</b>", "", levels)
 cols_for_assays <- cols2
-names(cols_for_assays) <- c("Saliva metabolome", "Urine metabolome",
-                            "Stool microbiome: families", "Blood methylation",
-                            "Stool microbiome (ASVs)", "Saliva microbiome: families",
-                            "Cervical methylation", 
-                            "Functional clinical features", "Body composition",
-                            "Saliva microbiome (ASVs)", "Flow cytometry: T cell stimulation",
-                            "Routine bloods", "Buccal methylation",
-                            "Flow cytometry: immune cells")
 save(cols_for_assays, file = here("src/cols_for_assays.Rdata"))
 ```
 
 ```{r print.icc, eval=F}
-cairo_pdf(here("out/pdf/1e.pdf"),
+cairo_pdf(here("out/pdf/fig1/1e.pdf"),
           width = 4.3,
           height = 2.35)
 plot(iccplot)
@@ -417,8 +424,11 @@ dev.off()
 ```
 
 ```{r sourcedata.icc, eval = F}
-df.var.1 |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/1e.txt')
+df.var.1 |>
+  dplyr::mutate(assay = gsub("<[^>]+>", "", assay)) |> # drop markdown formatting of the axis labels
+  dplyr::select(featureid, assay, icc) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/1e.txt"))
 ```
 
 ### f) Top variable features, barplot
@@ -444,7 +454,8 @@ features <- df.var |>
                                   grepl("magnetic", assay) & grepl("Urine", assay) ~ "Urine metabolome",
                                   grepl("haemogram", assay) | (grepl("exam", assay) & !grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", featureid)) ~ "Routine bloods",
                                   (grepl("exam", assay) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", featureid)) | (grepl("sono", assay) & grepl("pwv|imt|plaque", featureid)) ~ "Functional clinical features",
-                                  grepl("bmi|weight|scfat|vifat|bcm|ecw|fm", featureid) ~ "Body composition",
+                                  # match on assay too: ASV IDs can contain 'fm', 'bcm', ... (e.g. ASV_30n_ayt_9fm)
+                                  grepl("Body composition|sono", assay) & grepl("bmi|weight|scfat|vifat|bcm|ecw|fm", featureid) ~ "Body composition",
                                   grepl("clr", assay) ~ gsub("[.]clr", "" ,assay),
                                   TRUE ~ assay)) |> 
   dplyr::ungroup() |> 
@@ -452,15 +463,23 @@ features <- df.var |>
   dplyr::slice(1:(n()*n)) |> 
   dplyr::select(featureid, assay)
 
-features_df <- features |> 
-  dplyr::group_by(assay) |> 
-  dplyr::count() |> 
-  dplyr::ungroup() |> 
+features_df <- features |>
+  # display labels as in panel e (assay keys stay Stool/Saliva / Composite methylation scores)
+  dplyr::mutate(assay = dplyr::case_when(grepl("Stool microbiome: families", assay) ~ "Gut microbiome: families",
+                                         grepl("Saliva microbiome: families", assay) ~ "Oral microbiome: families",
+                                         grepl("Composite methylation scores: blood", assay) ~ "Blood methylation biomarkers",
+                                         grepl("Composite methylation scores: buccal", assay) ~ "Buccal methylation biomarkers",
+                                         grepl("Composite methylation scores: cervical", assay) ~ "Cervical methylation biomarkers",
+                                         TRUE ~ assay)) |>
+  dplyr::group_by(assay) |>
+  dplyr::count() |>
+  dplyr::ungroup() |>
   dplyr::reframe(assay = assay,
                  count = n,
-                 prop = n/sum(n)*100) |> 
+                 prop = n/sum(n)*100) |>
   dplyr::mutate(assay = factor(gsub("<b>|</b>", "", assay),
-                               levels = gsub("<b>|</b>", "", rev(levels)))) 
+                               levels = gsub("<b>|</b>", "", rev(levels))))
+stopifnot(!anyNA(features_df$assay)) # every assay must match a panel-e label (else it plots grey) 
 
 
 barplot <- features_df |>
@@ -492,20 +511,20 @@ barplot
 ```
 
 ```{r print.bar, eval=F}
-cairo_pdf(here("out/pdf/1f.pdf"),
+cairo_pdf(here("out/pdf/fig1/1f.pdf"),
           width = 2.5,
           height = 2.5)
 plot(barplot)
 dev.off()
 ```
 
-```{r sourcdata.varfeatures}
+```{r sourcedata.varfeatures}
 features_df |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/1f.txt')
+                   file = here::here("srcdata/1f.txt"))
 
 ```
 
-### g) Top variable features, PCA
+### g) Top variable features, PCA: association of PC1–10 with covariates
 
 ```{r pcheatmap, eval = F}
 # Get raw data for these features
@@ -514,10 +533,10 @@ omes <- c(3, 13, 14, 6:8, 10, 15, 13, 5, 9, 1, 16, 22)
 
 df <-  MultiAssayExperiment::longForm(data[,data$interventionId != "S" & !data$visitId %in% c("M12", "M18"),omes],
                                         colDataCols=c("interventionId", "subjectId", "visitId", "age_at_consent", "compliance", "mpstatrs", "bmi_at_consent",
-                                                      "pattern", "supplement")) |> 
-  as.data.frame() |> 
+                                                      "pattern", "supplement")) |>
+  as.data.frame() |>
   dplyr::mutate(featureid = paste0(assay, "_", rowname),
-                featureid = gsub("_clr_", ".clr_", featureid)) |> 
+                featureid = gsub("_clr_", ".clr_", featureid)) |>
   dplyr::filter(featureid %in% features$featureid) |>
   tidyr::pivot_wider(id_cols = interventionId:supplement,
                      names_from = featureid,
@@ -540,7 +559,7 @@ pcdat$menopause <- df$mpstatrs
 pcdat$fastingpattern <- df$pattern
 pcdat$supplement <- df$supplement
 
-pheno <- pcdat |> 
+pheno <- pcdat |>
   dplyr::select(-c(Dim.1:Dim.10)) |> 
   dplyr::mutate_if(is.character, as.factor)
 
@@ -568,7 +587,9 @@ for (i in colnames(grid)){
 
 
 grid_sig <- apply(grid, 2, function(t) ifelse(t < 0.05, t, NA))
-labels = c("study intervention",
+# heatmap row labels (own name: overwriting `labels` from the params chunk changed the S3a legend
+# to "study intervention"/"participant" when the page was run top to bottom)
+pc_labels = c("study intervention",
            "participant",
            "visit",
            "compliance",
@@ -580,7 +601,7 @@ labels = c("study intervention",
 
 library(ComplexHeatmap)
 heatmap <- Heatmap(-log10(grid_sig),
-        row_labels = labels,
+        row_labels = pc_labels,
         cluster_columns = F,
         cluster_column_slices = F,
         cluster_rows = F,
@@ -595,7 +616,7 @@ heatmap <- Heatmap(-log10(grid_sig),
 ```
 
 ```{r print.pcheatmap, eval = F}
-cairo_pdf(here("out/pdf/1g.pdf"),
+cairo_pdf(here("out/pdf/fig1/1g.pdf"),
           width = 3.5,
           height = 2.5)
 plot(heatmap)
@@ -603,20 +624,21 @@ dev.off()
 ```
 
 ```{r sourcedata.pc_sig}
-grid_sig |> 
-  as.data.frame() |> 
-  tibble::rownames_to_column('feature') |> 
+# P values < 0.05 (NA = not significant); the panel shows -log10(P)
+grid_sig |>
+  as.data.frame() |>
+  tibble::rownames_to_column('feature') |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                        file = 'srcdata/1g.txt')
+                        file = here::here("srcdata/1g.txt"))
 
 ```
 
 
-## Supplementary figure 1
+## Supplementary Figure S1
 
 ### a) Fasting pattern
 
-```{r, fig.width = 3.5, fig.height=2.57, eval = F}
+```{r pattern, fig.width = 3.5, fig.height=2.57, eval = F}
 load("data/data_raw.Rdata")
 data <- as.data.frame(colData(data))
 
@@ -670,23 +692,23 @@ pattern
 ```
 
 ```{r print.pattern, eval = F}
-cairo_pdf(here("out/pdf/e1a.pdf"),
+cairo_pdf(here("out/pdf/s1/s1a.pdf"),
           width = 3.5,
           height = 2.57)
 plot(pattern)
 dev.off()
 ```
 
-```{r}
-tab |> dplyr::select(Var1, Var2, Freq, prop, n) |> 
+```{r sourcedata.pattern}
+tab |> dplyr::select(Var1, Var2, Freq, prop, n) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                        file = 'srcdata/s1a.txt')
+                        file = here::here("srcdata/s1a.txt"))
 ```
 
-### b) Dropouts
+### b) BMI change by compliance group, including dropouts
 
 ```{r}
-# Code in tab1.qmd
+# Code (and source data srcdata/s1b.txt) in tab1.qmd
 ```
 
 ### c) Supplement stop
@@ -728,17 +750,22 @@ supplstop
 ```
 
 ```{r print.supplstop, eval = F}
-cairo_pdf(here("out/pdf/s1c.pdf"),
+cairo_pdf(here("out/pdf/s1/s1c.pdf"),
           width = 1.2,
           height = 2.57)
 plot(supplstop)
 dev.off()
 ```
 
-```{sourcdata.supplstop}
-tmp_df |> dplyr::select(-subjectId) |> 
+```{r sourcedata.supplstop}
+# one row per participant who stopped the supplement (n = 16); the two rows added above
+# (subjectId NA, M5/M6) only extend the axis and are dropped
+tmp_df |>
+  dplyr::filter(!is.na(subjectId)) |>
+  dplyr::select(interventionId, supplement_stop) |>
+  dplyr::arrange(supplement_stop) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                        file = 'srcdata/s1c.txt')
+                        file = here::here("srcdata/s1c.txt"))
 ```
 
 ### d) Supplement compliance
@@ -766,15 +793,16 @@ tab1 <- tab |> dplyr::filter(!is.na(Var1)) |>
   ungroup() |> 
   dplyr::mutate(Var2 = 'all')
 
-labs <- c("high" = 'high\ncompliance',
-          'all' = 'all\n',
-          'low' = 'low\ncompliance',
-          'medium' = 'medium\ncompliance')
+labs <- c("high" = 'high', # "compliance with fasting" bracket is drawn in the layout
+          'all' = 'all',
+          'low' = 'low',
+          'medium' = 'medium')
 
-tmp <- data |> 
-  dplyr::filter(interventionId != 'S' & ! visitId %in% c("M12", "M18")) |> 
-  dplyr::select(subjectId,interventionId, compliance, supplement) |> 
-  dplyr::distinct() |> 
+tmp <- data |>
+  dplyr::filter(interventionId != 'S' & ! visitId %in% c("M12", "M18")) |>
+  dplyr::filter(is.na(dropout_date)) |> # completers only, as for the 'all' bar and the legend (n=51)
+  dplyr::select(subjectId,interventionId, compliance, supplement) |>
+  dplyr::distinct() |>
   dplyr::mutate(compliance = factor(compliance, levels = c("high", "medium", "low")),
                 supplement = factor(supplement, levels = c("yes", "infrequent", "no")))
 
@@ -798,9 +826,9 @@ tab <- rbind(tab1, tab) |>
 suppl <- tab |> 
   dplyr::mutate(label = ifelse(Var1 == 'yes',
                                paste0("<span style='color:white'>n=",Freq,"/",n,"<br>",
-                               scales::percent(signif(prop), 4), "</span>"),
+                               scales::percent(prop, accuracy = 1), "</span>"),
                                paste0("n=",Freq,"/",n,"<br>",
-                               scales::percent(signif(prop), 4)))) |> 
+                               scales::percent(prop, accuracy = 1)))) |> 
   ggplot(aes(x = "1",
              y= prop,
              fill = Var1)) +
@@ -824,18 +852,18 @@ suppl
 ```
 
 ```{r print.suppl1, eval = F}
-cairo_pdf(here("out/pdf/s1d.pdf"),
+cairo_pdf(here("out/pdf/s1/s1d.pdf"),
           width = 3.5,
           height = 2.57)
 plot(suppl)
 dev.off()
 ```
 
-```{r sourcedata.suppl.stop}
+```{r sourcedata.suppl}
 tab |>
-  dplyr::select(Var1, Var2, Freq, prop, n) |> 
+  dplyr::select(Var1, Var2, Freq, prop, n) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                        file = 'srcdata/s1d.txt')
+                        file = here::here("srcdata/s1d.txt"))
 ```
 
 
@@ -871,9 +899,9 @@ effect <- tab |>
   dplyr::filter(Freq != 0) |> 
   dplyr::mutate(label = ifelse(Var1 == 'yes',
                                paste0("<span style='color:white'>n=",Freq,"/",n,"<br>",
-                               scales::percent(signif(prop), 4), "</span>"),
+                               scales::percent(prop, accuracy = 1), "</span>"),
                                paste0("n=",Freq,"/",n,"<br>",
-                               scales::percent(signif(prop), 4)))) |>
+                               scales::percent(prop, accuracy = 1)))) |>
   ggplot(aes(x = "1",
              y= prop,
              fill = Var1)) +
@@ -896,21 +924,21 @@ effect
 ```
 
 ```{r print.effects, eval = F}
-cairo_pdf(here("out/pdf/s1e.pdf"),
+cairo_pdf(here("out/pdf/s1/s1e.pdf"),
           width = 2.5,
           height = 2.57)
 plot(effect)
 dev.off()
 ```
 
-```{r sourcedata.suppl.stop}
+```{r sourcedata.effects}
 tab |>
-  dplyr::select(Var1, Var2, Freq, prop, n) |> 
+  dplyr::select(Var1, Var2, Freq, prop, n) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                        file = 'srcdata/s1e.txt')
+                        file = here::here("srcdata/s1e.txt"))
 ```
 
-### f) What effect reported?
+### f) Reported effects (coded categories)
 
 ```{r wordsplot, eval = F}
 words <- clinfeedback |> 
@@ -920,7 +948,7 @@ words <- clinfeedback |>
 words <- na.omit(unlist(stringr::str_split(words, ";")))
 words1 <- data.frame(word = words) |> 
   dplyr::count(word) |> 
-  dplyr::mutate(study_arm = "intermittent fasting",
+  dplyr::mutate(study_arm = "Intermittent fasting",
                 effect = "positive")
 
 words <- clinfeedback |> 
@@ -930,7 +958,7 @@ words <- na.omit(unlist(stringr::str_split(words, ";")))
 
 words2 <- data.frame(word = words) |> 
   dplyr::count(word) |> 
-  dplyr::mutate(study_arm = "intermittent fasting",
+  dplyr::mutate(study_arm = "Intermittent fasting",
                 effect = "negative")
 words <- clinfeedback |> 
   dplyr::filter(interventionId == "K") |> 
@@ -939,7 +967,7 @@ words <- clinfeedback |>
 words <- na.omit(unlist(stringr::str_split(words, ";")))
 words3 <- data.frame(word = words) |> 
   dplyr::count(word) |> 
-  dplyr::mutate(study_arm = "intermittent fasting with ketogenic supplement",
+  dplyr::mutate(study_arm = "Intermittent fasting plus MCT",
                 effect = "positive")
 
 words <- clinfeedback |> 
@@ -949,14 +977,15 @@ words <- na.omit(unlist(stringr::str_split(words, ";")))
 
 words4 <- data.frame(word = words) |> 
   dplyr::count(word) |> 
-  dplyr::mutate(study_arm = "intermittent fasting with ketogenic supplement",
+  dplyr::mutate(study_arm = "Intermittent fasting plus MCT",
                 effect = "negative")
 
 
 words <- rbind(words1, words2, words3, words4)
 
 wordsplot <- words |> 
-  dplyr::mutate(effect = factor(effect, levels = c("positive", "negative"))) |> 
+  dplyr::mutate(effect = factor(effect, levels = c("positive", "negative")),
+                word = gsub("long covid", "long COVID", word, ignore.case = TRUE)) |> 
   ggplot(aes(x = forcats::fct_reorder(word, -n),
              y = n,
              fill = study_arm)) +
@@ -974,7 +1003,7 @@ wordsplot
 ```
 
 ```{r print.words, eval = F}
-cairo_pdf(here("out/pdf/s1f.pdf"),
+cairo_pdf(here("out/pdf/s1/s1f.pdf"),
           width = 5,
           height = 5)
 plot(wordsplot)
@@ -982,10 +1011,13 @@ dev.off()
 ```
 
 ```{r sourcedata.words}
+# coded effect categories (as printed on the panel), counts per study arm
 words |>
+  dplyr::mutate(word = gsub("long covid", "long COVID", word, ignore.case = TRUE)) |>
+  dplyr::select(effect, study_arm, word, n) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-              file = 'srcdata/s1f.txt')
-              
+              file = here::here("srcdata/s1f.txt"))
+
 ```
 
 ### g) EQ-5D-5L VAS
@@ -1034,7 +1066,7 @@ vas <- eq5d5l_df |>
 ```
 
 ```{r print.vas, eval = F}
-cairo_pdf(here("out/pdf/s1g.pdf"),
+cairo_pdf(here("out/pdf/s1/s1g.pdf"),
           width = 2.57,
           height = 2.57)
 plot(vas)
@@ -1049,7 +1081,13 @@ tmp <- eq5d5l |>
   tidyr::pivot_longer(c(eq5d5l_mobility:eq5d5l_anxiety),
                       names_to = 'group',
                       values_to = 'score') |> 
-  dplyr::mutate(group = gsub("eq5d5l_", "", group))
+  dplyr::mutate(group = gsub("eq5d5l_", "", group),
+                # EQ-5D-5L dimension names (standard order)
+                group = factor(dplyr::recode(group, mobility = "Mobility", selfcare = "Self-care",
+                                             activity = "Usual\nactivities", pain = "Pain/\ndiscomfort",
+                                             anxiety = "Anxiety/\ndepression"),
+                               levels = c("Mobility", "Self-care", "Usual\nactivities",
+                                          "Pain/\ndiscomfort", "Anxiety/\ndepression")))
   
 tmp2 <- tmp |>
   dplyr::group_by(visitId, group, score) |> 
@@ -1077,31 +1115,36 @@ scores <- tmp2 |>
                     name = '') +
   theme_bw() +
   theme(panel.grid = element_blank(),
-        legend.position = 'top') +
+        strip.text = element_text(size = 7.5),
+        legend.position = 'bottom',
+        legend.direction = 'vertical') +
   labs(y = '% of participants',
        x = '')
 ```
 
 ```{r print.eq, eval = F}
-cairo_pdf(here("out/pdf/s1h.pdf"),
+cairo_pdf(here("out/pdf/s1/s1h.pdf"),
           width = 3.75,
-          height = 2.57)
+          height = 3.6)
 plot(scores)
 dev.off()
 ```
 
 ```{r sourcedata.eq5d5l}
-eq5d5l_df |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-c(subjectId, t)) |>
+# panels g (EQ VAS) and h (EQ-5D-5L dimension scores), participants with both visits
+eq5d5l_df |>
+  dplyr::mutate(id = anon_ids(subjectId, "s1gh")) |>
+  dplyr::select(id, interventionId, visitId, eq5d5l_mobility, eq5d5l_selfcare, eq5d5l_activity,
+                eq5d5l_pain, eq5d5l_anxiety, eq5d5l_eqvas) |>
+  dplyr::arrange(id, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-              file = 'srcdata/s1gh.txt')
-              
+              file = here::here("srcdata/s1gh.txt"))
+
 ```
 
-### i) Exercise
+### i) Physical activity (wearable steps per day)
 
-```{r}
+```{r steps}
 ## wearable
 load(here(db_path, "data/tirolgesund/wearable/wearable_activity.Rdata"))
 wearable <- data
@@ -1212,14 +1255,15 @@ plot <- interval_summary |>
             colour = 'grey70') +
   facet_wrap(~interventionId) +
   theme_bw() +
-  labs(y = 'average steps/day\nduring interval') +
+  scale_y_continuous(labels = scales::label_number(scale = 1e-3, suffix = "k")) +
+  labs(x = 'Visit', y = 'average steps/day\nduring interval') +
   ggpubr::stat_compare_means(ref.group = 'M0', label = 'p.signif', paired = T,
                              label.y.npc = 0.95)
 
 ```
 
 ```{r print.ex, eval = F}
-cairo_pdf(here("out/pdf/s1i.pdf"),
+cairo_pdf(here("out/pdf/s1/s1i.pdf"),
           width = 2.95,
           height = 2.57)
 plot(plot)
@@ -1227,22 +1271,22 @@ dev.off()
 ```
 
 ```{r sourcedata.act}
-out <- interval_summary |> 
-  dplyr::filter(interventionId != 'S') |> 
-  dplyr::filter(subjectId %in% complete) |> 
-  dplyr::select(subjectId, visitId, mean_steps, interventionId)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
+out <- interval_summary |>
+  dplyr::filter(interventionId != 'S') |>
+  dplyr::filter(subjectId %in% complete) |>
+  dplyr::mutate(id = anon_ids(subjectId, "s1i")) |>
+  dplyr::select(id, interventionId, visitId, mean_steps) |>
+  dplyr::arrange(id, visitId)
 
 out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s1i.txt')
+                   file = here::here("srcdata/s1i.txt"))
 ```
 
-## Supplementary figure 2
+## Supplementary Figure S2
 
-(Reviewer request, UpSet plot)
+### Data availability per participant (UpSet plot; reviewer request)
 
-```{r}
+```{r upset}
 load("data/data_raw.Rdata")
 x <- as.data.frame(sampleMap(data))
 
@@ -1262,15 +1306,18 @@ tmp <- x |> dplyr::filter(assay %in% c("Blood haemogram",
   dplyr::mutate(sampletype = case_when(grepl("Blood|blood|Flow", assay) ~ "blood",
                                   grepl("Saliva", assay) ~ "saliva",
                                   grepl("Urine", assay) ~ "urine",
-                                  grepl("Stool", assay) ~ "faecal",
+                                  grepl("Stool", assay) ~ "stool",
                                   grepl("cervical", assay) ~ "cervical",
                                   grepl("buccal", assay) ~ "buccal",
                                   grepl("Skin", assay) ~ "skin"))|> 
   droplevels() |> 
   dplyr::filter(!visitId %in% c("M12", "M18")) |> 
-  dplyr::mutate(assay = case_when(grepl("microbiome", assay) ~ gsub("[:][ ]families", "", assay),
+  dplyr::mutate(assay = case_when(grepl("Stool microbiome", assay) ~ "Gut microbiome",
+                                  grepl("Saliva microbiome", assay) ~ "Oral microbiome",
                                   grepl("nuclear", assay) ~ gsub("nuclear[ ]magnetic[ ]resonance", "metabolome", assay),
-                                  grepl("methylation", assay) ~ paste0(stringr::str_to_sentence(stringr::str_split_i(assay, "[ ]", 4)), "  methylation"),
+                                  grepl("methylation", assay) & grepl("blood", assay) ~ "Blood methylation biomarkers",
+                                  grepl("methylation", assay) & grepl("buccal", assay) ~ "Buccal methylation biomarkers",
+                                  grepl("methylation", assay) & grepl("cervical", assay) ~ "Cervical methylation biomarkers",
                                   grepl("haemo", assay) ~ "Routine bloods",
                                   grepl("Flow", assay) ~ "Immune profiling",
                                   grepl("Skin", assay) ~ "Skin Histology")) |> 
@@ -1290,24 +1337,27 @@ up <- upset(wide,nsets = 40, order.by = 'freq',
       mb.ratio = c(0.3, 0.7))
 ```
 
-```{r}
-pdf(file = 'figures-png/figure-s2.png',
-    width = 6,
-    height = 7)
+```{r print.upset}
+# whole figure written by code
+png(file = here::here('figures-png/Figure-S2-UpSetPlot.png'),
+    width = 6, height = 7, units = 'in', res = 300)
 print(up)
 dev.off()
 ```
 
-```{r}
+```{r sourcedata.upset}
+# one row per participant (no identifiers), 1 = data available for data layer x visit
 wide |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s2.txt')
+                   file = here::here('srcdata/s2.txt'))
 
 ```
 
 
-## Supplementary figure 3
+## Supplementary Figure S3
 
-### a) PC Hulls 
+Whole figure assembled in code (chunk `print.s3`); uses `features` from the Fig. 1f chunk.
+
+### a) PCA of the top 30% most variable features, participant hulls
 
 ```{r pc.hull, eval = F}
 # Get raw data for these features
@@ -1362,8 +1412,9 @@ a <- pcdat |>
   theme(legend.position = 'inside',
         legend.background = element_blank(),
         legend.box.background = element_blank(),
-        legend.position.inside = c(0.07,
-                                   0.77),
+        legend.position.inside = c(0.01,
+                                   0.99),
+        legend.justification.inside = c(0, 1),
         panel.grid = element_blank(),
         axis.title.x = element_markdown(),
         axis.title.y = element_markdown(),
@@ -1376,20 +1427,22 @@ a <- pcdat |>
                aes(shape = visitId)) +
   stat_ellipse(aes(linetype = interventionId)) +
   scale_linetype_manual(values = c('dotted', 'dotdash'),
+                        labels = labels,
                         name = '')  +
-  guides(colour = F, fill = F) +
+  guides(colour = 'none', fill = 'none') +
   labs(x = lab_x,
        y = lab_y)
 ```
 
 
 ```{r sourcedata.pcdat}
-out <- pcdat |> dplyr::select(Dim.1, Dim.2, subjectId, interventionId, visitId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
+out <- pcdat |>
+  dplyr::mutate(id = anon_ids(subjectId, "s3a")) |>
+  dplyr::select(id, interventionId, visitId, Dim.1, Dim.2) |>
+  dplyr::arrange(id, visitId)
 
 out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s3a.txt')
+                   file = here::here("srcdata/s3a.txt"))
 ```
 
 ### b) Scree plot
@@ -1415,14 +1468,15 @@ b <- scree |>
 ```
 
 ```{r sourcedata.scree}
-out <-scree |> as.data.frame() |> tibble::rownames_to_column('PC') |> 
-  dplyr::select(PC, `percentage of variance`) |> 
-  dplyr::slice(1:10)
+out <- scree |> as.data.frame() |>
+  dplyr::slice(1:10) |>
+  dplyr::mutate(PC = paste0("PC", 1:10)) |>
+  dplyr::select(PC, `percentage of variance`)
 out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s3b.txt')
+                   file = here::here("srcdata/s3b.txt"))
 ```
 
-### c-g) PCA contributions
+### c–l) Top 10 contributing features, PC1–PC10
 
 ```{r pca.contrib, eval = F}
 contrib <- pc$var$contrib |>
@@ -1434,9 +1488,8 @@ contrib <- pc$var$contrib |>
 load(here("src/populations_names_annotated.Rdata"))
 populations <- populations |> 
   dplyr::mutate(`population name` = gsub("[+]", "<sup>+</sup>", `second name`),
-                `population name` = gsub("[-]", "<sup>-</sup>", `population name`),
-                `population name` = gsub("[-]", "<sup>-</sup>", `population name`),
-                `population name` = gsub("TN", "T<sub>n</sub>", `population name`),
+                `population name` = gsub("(?<=[0-9])-", "<sup>-</sup>", `population name`, perl = TRUE), # marker minus only (keeps PD-1, HLA-DR, IL-2 hyphens)
+                `population name` = gsub("\\bTN\\b", "T<sub>n</sub>", `population name`, perl = TRUE), # not TNF
                 `population name` = gsub("TREG", "T<sub>reg</sub>", `population name`),
                 `population name` = gsub("TEMRA", "T<sub>emra</sub>", `population name`),
                 `population name` = gsub("TCM", "T<sub>cm</sub>", `population name`)
@@ -1479,15 +1532,26 @@ tmp6 <- tmp5 |>
                                   grepl("magnetic", assay) & grepl("Urine", assay) ~ "Urine metabolome",
                                   grepl("haemogram", assay) | (grepl("exam", assay) & !grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", feature)) ~ "Routine bloods",
                                   (grepl("exam", assay) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", feature)) | (grepl("sono", assay) & grepl("pwv|imt|plaque", feature)) ~ "Functional clinical features",
-                                  grepl("bmi|weight|scfat|vifat", feature) ~ "Body composition",
-                                  grepl("methylation", assay) & grepl("blood", assay) ~ "Blood methylation",
-                                  grepl("methylation", assay) & grepl("cervical", assay) ~ "Cervical methylation",
-                                  grepl("methylation", assay) & grepl("buccal", assay) ~ "Buccal methylation",
+                                  grepl("Body composition|sono", assay) & grepl("bmi|weight|scfat|vifat", feature) ~ "Body composition",
+                                  grepl("methylation", assay) & grepl("blood", assay) ~ "Blood methylation biomarkers",
+                                  grepl("methylation", assay) & grepl("cervical", assay) ~ "Cervical methylation biomarkers",
+                                  grepl("methylation", assay) & grepl("buccal", assay) ~ "Buccal methylation biomarkers",
+                                  # Display labels (2026-11-15): gut/oral; matches cols_for_assays names
+                                  grepl("Stool microbiome: ASVs", assay) ~ "Gut microbiome: ASVs",
+                                  grepl("Stool microbiome: families", assay) ~ "Gut microbiome: families",
+                                  grepl("Saliva microbiome: ASVs", assay) ~ "Oral microbiome: ASVs",
+                                  grepl("Saliva microbiome: families", assay) ~ "Oral microbiome: families",
                                   TRUE ~ assay))
 
 contrib <- tmp6
 
-pcContrib <- function(data, pc, cols = cols_for_assays){
+# Assays present among the top-10 contributors of PC1-10: shared fill limits so patchwork collects one legend
+present <- unique(unlist(lapply(1:10, function(k) {
+  contrib |> dplyr::arrange(desc(.data[[paste0("Dim.", k)]])) |> dplyr::slice(1:10) |> dplyr::pull(assay)
+})))
+present <- names(cols_for_assays)[names(cols_for_assays) %in% present]
+
+pcContrib <- function(data, pc, cols = cols_for_assays, limits = present){
   
   Dim = paste0("Dim.", pc)
   lab = paste0("<b>PC", pc, "</b>")
@@ -1499,16 +1563,16 @@ pcContrib <- function(data, pc, cols = cols_for_assays){
     ggplot(aes(x = forcats::fct_reorder(feature, -.data[[Dim]]),
                y = .data[[Dim]],
                fill = assay)) +
-    geom_col() +
+    geom_col(show.legend = TRUE) +
     theme_bw() +
-    theme(axis.text.x = element_markdown(angle = 60, hjust = 1),
+    theme(axis.text.x = element_markdown(angle = 90, hjust = 1, vjust = 0.5, size = 7),
           axis.title.y = element_markdown(),
           legend.position = 'none',
           plot.subtitle = element_markdown(),
           panel.grid = element_blank(),
           axis.ticks.x = element_blank()) +
     labs(subtitle = lab, x= '', y = 'Contribution (%)') +
-    scale_fill_manual(values = cols, guide = 'legend')
+    scale_fill_manual(values = cols, limits = limits, name = 'Assay', guide = 'legend')
   
   return(plot)
 }
@@ -1525,11 +1589,13 @@ pc8 <- pcContrib(contrib, 8)
 pc9 <- pcContrib(contrib, 9)
 pc10 <- pcContrib(contrib, 10)
 
-pcs <- ((pc1|pc2|pc3|pc4|pc5)/(pc6|pc7|pc8|pc8|pc10)) + plot_layout(guides = 'collect') &
+pcs <- ((pc1|pc2|pc3|pc4|pc5)/(pc6|pc7|pc8|pc9|pc10)) + plot_layout(guides = 'collect') &
   theme(legend.position = 'right')
 ```
 
-```{r plot.e2, eval = F}
+### Assembly (whole figure)
+
+```{r assemble.s3, eval = F}
 design <- "
 AAABB
 CCCCC
@@ -1540,15 +1606,20 @@ plot <- (a+b + pcs) +
   plot_layout(design = design) & theme(plot.tag = element_text(face = 'bold'))
 ```
 
-```{r print.e2, eval = F}
-cairo_pdf(here("out/pdf/s3.pdf"),
+```{r print.s3, eval = F}
+cairo_pdf(here("figures-pdf/Figure-S3-Variability-PCA.pdf"),
           width = 12,
           height = 16)
 plot(plot)
 dev.off()
+
+png(here("figures-png/Figure-S3-Variability-PCA.png"),
+    width = 12, height = 16, units = "in", res = 300)
+plot(plot)
+dev.off()
 ```
 
-```{r}
+```{r sourcedata.contrib}
 library(purrr)
 
 source_data <- map_dfr(1:10, function(pc) {
@@ -1560,14 +1631,12 @@ source_data <- map_dfr(1:10, function(pc) {
     dplyr::transmute(
       PC = paste0("PC", pc),
       rank = dplyr::row_number(),
-      feature = feature,
+      feature = gsub("<[^>]+>", "", feature), # plain text (axis labels use markdown super/subscripts)
       assay = assay,
       contribution = .data[[Dim]]
     )
 })
 
 source_data |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s3c-l.txt')
+                   file = here::here("srcdata/s3c-l.txt"))
 ```
-
-:::

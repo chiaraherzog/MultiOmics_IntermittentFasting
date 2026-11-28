@@ -13,7 +13,7 @@ knitr::opts_chunk$set(echo = T, message = F, warning = F, eval = F)
 ```
 
 
-```{r libs, eval = T}
+```{r libs, eval = F}
 library(dplyr)
 library(lmerTest)
 library(lme4)
@@ -101,7 +101,7 @@ knitr::purl("helper-lmm.qmd",
 
 What models are we using?
 
-```{r, eval = T}
+```{r, eval = F}
 cat(readLines(here('out/out_lmm_factor_models.txt')), sep = '\n')
 ```
 
@@ -144,4 +144,4 @@ for (x in names(out_lmm)){
 }
 ```
 
-Tables can be viewed in supplementary tables [ST6](st6.qmd), [ST7](st7.qmd), [ST8](st8.qmd), [ST9](st9.qmd), and  [ST10](st10.qmd) and on the data portal.
+Model results are reported in Supplementary Tables S6–S11, built by `2-supplementary-tables/make-supplementary-tables.R` from `out/out_lmm_factor.Rdata`.

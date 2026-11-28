@@ -2,11 +2,13 @@
 #' @param m2 Measure 2
 #' @param lab1 Label for measure 1
 #' @param lab2 Label for measure 2
+#' @param label_pos Panel corner for the r_rm label: "topleft" (default) or "bottomright"
 #' @return ggplot with repeated measures correlation
 
-rmcorr_plot <- function(m1, m2, lab1, lab2){
-  
+rmcorr_plot <- function(m1, m2, lab1, lab2, label_pos = c("topleft", "bottomright")){
+
   library(ggtext)
+  label_pos <- match.arg(label_pos)
   # Data are loaded
   load(here("out/plot_rmcorr_examples.Rdata"))
   dat <- dat |> 
@@ -33,11 +35,11 @@ rmcorr_plot <- function(m1, m2, lab1, lab2){
       grepl("cytometry", assay) ~ "Flow cytometry: immune cells",
       grepl("magnetic", assay) & grepl("Saliva", assay) ~ "Saliva metabolome",
       grepl("magnetic", assay) & grepl("Urine", assay) ~ "Urine metabolome",
-      grepl("methylation", assay) & grepl("cervical", assay) ~ "Cervical methylation",
-      grepl("methylation", assay) & grepl("buccal", assay) ~ "Buccal methylation",
-      grepl("methylation", assay) & grepl("blood", assay) ~ "Blood methylation",
-      grepl("microbiome", assay) & grepl("Saliva", assay) ~ "Saliva microbiome",
-      grepl("microbiome", assay) & grepl("Stool", assay) ~ "Stool microbiome",
+      grepl("methylation", assay) & grepl("cervical", assay) ~ "Cervical methylation biomarkers",
+      grepl("methylation", assay) & grepl("buccal", assay) ~ "Buccal methylation biomarkers",
+      grepl("methylation", assay) & grepl("blood", assay) ~ "Blood methylation biomarkers",
+      grepl("microbiome", assay) & grepl("Saliva", assay) ~ "Oral microbiome",
+      grepl("microbiome", assay) & grepl("Stool", assay) ~ "Gut microbiome",
       grepl("composition", assay) ~ "Body composition",
       (grepl("exam", assay) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", featureid)) | (grepl("sono", assay) & grepl("pwv|imt|plaque", featureid)) ~ "Functional clinical features")) 
   
@@ -75,14 +77,18 @@ rmcorr_plot <- function(m1, m2, lab1, lab2){
                         aesthetics = c('colour', 'fill')) +
     theme_bw() +
     theme(legend.position = 'none',
-          axis.title = element_markdown()) +
+          axis.title.x = element_markdown(),
+          axis.title.y = element_markdown()) +
     labs(x = labels$label[1],
          y = labels$label[2]) +
+    # anchored inside a panel corner (the old hjust = 2.2 / vjust = -12 offsets
+    # put the label outside the drawable area under current ggtext, so it vanished)
     annotate('richtext', label = r,
-             Inf, -Inf,
-             fill = NA, label.color = NA,
-             hjust = 2.2,
-             vjust = -12)
+             x = if (label_pos == "topleft") -Inf else Inf,
+             y = if (label_pos == "topleft") Inf else -Inf,
+             hjust = if (label_pos == "topleft") 0 else 1,
+             vjust = if (label_pos == "topleft") 1 else 0,
+             fill = NA, label.color = NA)
 
   return(plot)
   }

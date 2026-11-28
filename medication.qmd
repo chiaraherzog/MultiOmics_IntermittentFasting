@@ -1,0 +1,403 @@
+---
+title: "Medication sensitivity analysis (Supplementary Fig. S20)"
+format:
+  html:
+    toc: true
+    code-fold: true
+    code-overflow: wrap
+    code-tools: true
+---
+
+# Figures
+
+::: {.panel-tabset}
+
+## Supplementary Figure S20
+
+![](figures-png/Figure-S20-Medication.png)
+
+:::
+
+Post hoc sensitivity analysis of baseline antihypertensive medication use (n = 11/114), added in response to Reviewer 4 (point 1, revision round 3; not pre-specified).
+
+Four panels:
+
+* a) LMM sensitivity analysis: medication-adjusted models (all participants, I and K), summarised as a fragmented heatmap (cloned from the menopause sensitivity analysis, S14)
+* b) PCA of top variable features: PC1 v PC2 coloured by antihypertensive medication use. Association with PCs is tested at subject level (mean PC per subject), because medication use is a between-subject variable and sample-level tests (as used for the within-subject annotations in Fig. 1g) treat repeated measures of the same participant as independent, which is anti-conservative here. Fig. 1g itself is unchanged.
+* c) All PCs at subject level: boxplots of subject-mean PCs 1–10 with Wilcoxon P values
+* d) Robustness of visit (time) effect estimates: minimal model with vs. without adjustment for antihypertensive medication use
+
+Note on a) vs d): these are complementary, not contradictory. Panel a tests whether medication users differ (main effects and medication × time interactions); panel d tests whether the study's reported time effects change under medication adjustment. Medication use is a time-constant between-subject variable carried by 11/114 participants, largely absorbed by the random intercepts and nearly orthogonal to the visit terms — so a handful of medication-associated features (panel a) can and does coexist with essentially unchanged visit effect estimates (panel d; even for the panel-a hits, estimates shift by < ~2%).
+
+Note on power: with 11 users vs 103 non-users, a two-group comparison has 80% power (α = 0.05, two-sided) only for effects ≥ ~0.9 SD, before multiple-testing correction. Results are interpreted as a robustness check, not a test of medication effects.
+
+# Code
+
+## Setup
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = T, message = F, warning = F, eval = F)
+```
+
+```{r libs}
+library(dplyr)
+library(ggplot2)
+library(here)
+library(lmerTest)
+library(lme4)
+library(MultiAssayExperiment)
+library(ComplexHeatmap)
+
+here::i_am("medication.qmd")
+
+source(here("src/summary_lmm_v2.R"))
+source(here("src/FDRcorr.R"))
+source(here("src/plot_lmm_heatmap_fragmented_medication.R"))
+source(here("src/anonymise_ids.R"))
+
+cols <- c("#1b69a1", "#48a0af", "#71b5a9", "#ec6669", "#f39668", "#bd647d", "#832c9b", "#5f70a8")
+```
+
+## Supplementary Figure S20
+
+**Antihypertensive medication flag.** Derived exactly as in Table 1 (`src/process_and_summarise_data_T1.R`): regular medication use (`med_cur == "yes"`) with `medtype` including "antihypertensive". Medication was recorded at baseline only and is constant within subject.
+
+### a) Sensitivity LMMs (Models 8a and 8b): heatmap
+
+Models (all participants, mirroring the menopause sensitivity models but on the full population):
+
+* Medication minimal (all): `value ~ visitId + age_at_consent + bmi_at_consent + antihypertensive + (1|subjectId)` — for direct comparison with the main minimal model
+* Medication general (all): `value ~ visitId + age_at_consent + bmi_at_consent + antihypertensive + interventionId + (1|subjectId)` — main effect of medication
+* Medication interaction (all): `value ~ visitId*antihypertensive + age_at_consent + bmi_at_consent + interventionId + (1|subjectId)` — does medication alter trajectories?
+
+The minimal and general models use the full feature universe (4,327 features). The interaction model excludes ASV-level microbiome features (3,794 features; kept at family level): they are not displayed in S20a, interaction tests at ASV level are underpowered with n = 11 medication users, and fitting ~3,800 additional interaction LMMs is computationally prohibitive.
+
+```{r run.lmm, eval = F}
+# run once; output saved to out/out_lmm_medication.Rdata
+load(here("data/data_normalized.Rdata"))
+
+colData(data)$antihypertensive <- factor(
+  ifelse(!is.na(colData(data)$medtype) &
+           grepl("antihypertensive", colData(data)$medtype) &
+           !is.na(colData(data)$med_cur) &
+           colData(data)$med_cur == "yes",
+         "yes", "no"),
+  levels = c("no", "yes"))
+
+df <- as.data.frame(longForm(data, colData = c("age_at_consent", "interventionId", "subjectId", "visitId", "time",
+                                               'compliance', 'comprate', 'supplement',
+                                               'bmi_at_consent', 'dbmi', 'mpstatrs',
+                                               'antihypertensive'))) |>
+  dplyr::filter(!is.na(value))
+
+# same variable universe as helper-lmm.qmd
+load(here("src/vars.Rdata"))
+
+df <- df |>
+  dplyr::inner_join(vars, by = c('rowname' = 'x', 'assay' = 'assay')) |>
+  dplyr::select(-c(label, assay2)) |>
+  dplyr::filter(interventionId != 'S' & !visitId %in% c("M12", "M18")) |>
+  dplyr::mutate(visitId = factor(visitId, levels = c("M0", "M2", "M4", "M6")),
+                rowname = paste0(assay, "_", rowname))
+
+# sanity check: 11 antihypertensive users
+stopifnot(dplyr::n_distinct(df$subjectId[df$antihypertensive == "yes"]) == 11)
+
+rm(data); gc()
+
+# Minimal and general models: full feature universe (n = 4,327), as in the main models.
+out_main <- summary_lmm(df,
+                        variables = unique(df$rowname),
+                        models = list(
+                          "Medication minimal (all)" = 'value ~ visitId + age_at_consent + bmi_at_consent + antihypertensive + (1|subjectId)',
+                          "Medication general (all)" = 'value ~ visitId + age_at_consent + bmi_at_consent + antihypertensive + interventionId + (1|subjectId)'
+                        ),
+                        timeType = 'factor',   # ignored when models are supplied, but must not be NULL
+                        outName = 'out_lmm_medication_maineffects.Rdata',
+                        cores = 2)
+
+# Interaction model: ASV-level microbiome features (3,794 of 4,327; stool/saliva, raw + clr)
+# are excluded — computationally prohibitive, not displayed in S20a (family level only),
+# and interaction tests at ASV level are underpowered with n = 11 medication users.
+df_int <- df |> dplyr::filter(!grepl("ASVs", assay))
+
+out_int <- summary_lmm(df_int,
+                       variables = unique(df_int$rowname),
+                       models = list(
+                         "Medication interaction (all)" = 'value ~ visitId*antihypertensive + age_at_consent + bmi_at_consent + interventionId + (1|subjectId)'
+                       ),
+                       timeType = 'factor',
+                       outName = 'out_lmm_medication_interaction.Rdata',
+                       cores = 2)
+
+out_lmm <- c(out_main, out_int)
+save(out_lmm, file = here("out/out_lmm_medication.Rdata"))
+```
+
+#### Heatmap summary (S20a)
+
+* same display logic as the menopause sensitivity heatmap (S14a): rows with (unadjusted) p < 0.01 for the medication main effect or any time × medication interaction term; FDR-corrected p < 0.05 shown in bold
+* first column: antihypertensive main effect (general model)
+* following columns: visitId × antihypertensive interaction terms (interaction model)
+
+```{r heatmap.s20a}
+load(here("out/out_lmm_medication.Rdata"))
+out_lmm_med <- out_lmm
+
+exp_include <- c("Blood haemogram","Body composition",
+                 "Flow cytometry: T cell staining","Flow cytometry: white blood cell staining",
+                 "Flow cytometry: stimulated T cells", "Flow cytometry: unstimulated T cells",
+                 "Composite methylation scores: blood","Composite methylation scores: buccal","Composite methylation scores: cervical","Immune age: general",
+                 "Saliva nuclear magnetic resonance: normalized","Urine nuclear magnetic resonance: normalized",
+                 "Saliva microbiome: families_", "Stool microbiome: families_")
+
+p_a <- plot_lmm_heatmap_frag_med(exp = exp_include,
+                                 lmm_data_overall = out_lmm_med$`Medication general (all)`,
+                                 lmm_data_int = out_lmm_med$`Medication interaction (all)`)
+
+p_a
+```
+
+```{r print.s20a, eval = F}
+grDevices::cairo_pdf(here("out/pdf/s20/s20a.pdf"), width = 5.6, height = 3.5)
+print(p_a)
+dev.off()
+```
+
+```{r sourcedata.s20a}
+# Table drawn in the heatmap (rows, display group, estimates, star labels; <b> = FDR < 0.05),
+# plus the exact P values of the plotted cells (matched on the plotted Model 8a estimate)
+hm <- environment(p_a@matrix_param$cell_fun)$tmp
+terms <- c("antihypertensiveyes", paste0("visitIdM", c(2, 4, 6), ":antihypertensiveyes"))
+nm <- c("medication", "M2xmedication", "M4xmedication", "M6xmedication")
+pv <- out_lmm_med$`Medication general (all)` |>
+  dplyr::select(x, estimate_antihypertensiveyes, p.value_antihypertensiveyes) |>
+  dplyr::inner_join(dplyr::select(out_lmm_med$`Medication interaction (all)`, x,
+                                  dplyr::all_of(paste0("p.value_", terms[-1]))), by = "x")
+pv <- pv[match(hm$estimate_antihypertensiveyes, pv$estimate_antihypertensiveyes), ]
+stopifnot(!any(is.na(pv$x)))
+
+data.frame(assay = hm$assay, variable = hm$x,
+           stats::setNames(hm[paste0("estimate_", terms)], paste0("estimate_", nm)),
+           stats::setNames(pv[paste0("p.value_", terms)], paste0("P_", nm)),
+           stats::setNames(lapply(hm[paste0("p.value_", terms)], function(s) grepl("<b>", s, fixed = TRUE)),
+                           paste0("FDR_below_0.05_", nm)),
+           check.names = FALSE) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here('srcdata/s20a.txt'))
+```
+
+### b) PCA by antihypertensive medication use (S20b)
+
+Same PCA as Fig. 1g (top 30% most variable features by ICC), with samples coloured by baseline antihypertensive medication use. Association of medication use with PCs 1–10 is tested at subject level (Wilcoxon on subject-mean PCs, n = 11 vs 103). For reference, a sample-level Kruskal–Wallis test (as used in Fig. 1g) gives nominal associations for PC1/PC5/PC7 (p = 0.045/0.001/0.015), which do not hold at subject level (p = 0.35/0.14/0.20) — i.e. they reflect repeated measures per participant, not between-subject differences.
+
+```{r pca.s20b}
+# features with max icc (as in fig1-overview.qmd, chunk topvar.bar)
+n <- 0.3
+load(here("out/variance_partition_df_var_revised.Rdata"))
+
+features <- df.var |>
+  dplyr::filter(!grepl("ASV", assay)) |>
+  tidyr::separate(featureid, "_", into = c(NA, 'rowname'), remove = F, extra = 'merge') |>
+  dplyr::arrange(desc(icc)) |>
+  dplyr::slice(1:(n()*n)) |>
+  dplyr::select(featureid)
+
+load(here("data/data_normalized.Rdata"))
+colData(data)$antihypertensive <- factor(
+  ifelse(!is.na(colData(data)$medtype) &
+           grepl("antihypertensive", colData(data)$medtype) &
+           !is.na(colData(data)$med_cur) &
+           colData(data)$med_cur == "yes",
+         "yes", "no"),
+  levels = c("no", "yes"))
+
+omes <- c(3, 13, 14, 6:8, 10, 15, 13, 5, 9, 1, 16, 22)
+
+df <- MultiAssayExperiment::longForm(data[,data$interventionId != "S" & !data$visitId %in% c("M12", "M18"), omes],
+                                     colDataCols = c("interventionId", "subjectId", "visitId", "antihypertensive")) |>
+  as.data.frame() |>
+  dplyr::mutate(featureid = paste0(assay, "_", rowname),
+                featureid = gsub("_clr_", ".clr_", featureid)) |>
+  dplyr::filter(featureid %in% features$featureid) |>
+  tidyr::pivot_wider(id_cols = interventionId:antihypertensive,
+                     names_from = featureid,
+                     values_from = value)
+
+mat <- as.matrix(df[,5:ncol(df)])
+rownames(mat) <- paste0(df$subjectId, df$visitId)
+
+pc <- FactoMineR::PCA(mat, graph = F, ncp = 10)
+
+pcdat <- as.data.frame(pc$ind$coord)
+pcdat$antihypertensive <- df$antihypertensive
+
+# association of medication with PCs 1-10 (Kruskal-Wallis, as in Fig. 1g)
+# NOTE: sample-level, i.e. repeated measures per subject are treated as independent
+# (consistent with Fig. 1g, but anti-conservative for between-subject variables)
+p_pcs <- sapply(1:10, function(i) kruskal.test(pcdat[,i], pcdat$antihypertensive)$p.value)
+names(p_pcs) <- paste0("PC", 1:10)
+round(p_pcs, 3)
+
+# subject-level test (mean PC per subject, n = 11 vs 103): the appropriate test
+# for a between-subject variable, avoiding pseudo-replication
+pcdat$subjectId <- df$subjectId
+subj <- aggregate(pcdat[, paste0("Dim.", 1:10)],
+                  by = list(subjectId = pcdat$subjectId, antihypertensive = pcdat$antihypertensive),
+                  FUN = mean)
+p_subj <- sapply(paste0("Dim.", 1:10), function(k) wilcox.test(subj[[k]] ~ subj$antihypertensive)$p.value)
+round(p_subj, 3)
+
+ve <- round(pc$eig[1:2, 2], 1)
+
+p_c <- pcdat |>
+  dplyr::arrange(antihypertensive) |>
+  ggplot(aes(x = Dim.1, y = Dim.2,
+             colour = antihypertensive,
+             alpha = antihypertensive,
+             size = antihypertensive)) +
+  geom_point() +
+  scale_colour_manual(values = c("grey70", cols[4]),
+                      name = "antihypertensive\nmedication") +
+  scale_alpha_manual(values = c(0.5, 0.9), guide = 'none') +
+  scale_size_manual(values = c(1, 1.6), guide = 'none') +
+  theme_bw() +
+  theme(aspect.ratio = 1,
+        plot.caption = element_text(hjust = 0, size = 6.5)) +
+  labs(x = paste0("PC1 (", ve[1], "%)"),
+       y = paste0("PC2 (", ve[2], "%)"),
+       caption = paste0("Wilcoxon on subject means (n = 11 vs 103): PC1 p = ", signif(p_subj[1], 2),
+                        ", PC2 p = ", signif(p_subj[2], 2),
+                        "; all PCs 1-10 p ≥ ", signif(min(p_subj), 2)))
+
+p_c
+```
+
+```{r print.s20b, eval = F}
+grDevices::cairo_pdf(here("out/pdf/s20/s20b.pdf"), width = 4.6, height = 3.4)
+print(p_c)
+dev.off()
+```
+
+```{r sourcedata.s20b}
+# anonymised: raw sample names (subjectId + visit) replaced by anonymised integer id + visitId
+pcdat |>
+  dplyr::mutate(subjectId = gsub("M\\d+$", "", rownames(mat)),
+                visitId = gsub("^[IKS]\\d{3}", "", rownames(mat)),
+                id = anon_ids(subjectId, "s20b")) |>
+  dplyr::select(id, visitId, PC1 = Dim.1, PC2 = Dim.2, antihypertensive) |>
+  dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here('srcdata/s20b.txt'))
+```
+
+### c) All PCs, subject level (S20c)
+
+Subject-mean values for PCs 1–10 by antihypertensive medication use, with subject-level Wilcoxon P values — makes the "all PCs" statement in the S20b caption visible rather than text-only.
+
+```{r pcs.s20c}
+subj_long <- subj |>
+  tidyr::pivot_longer(dplyr::starts_with("Dim."), names_to = "PC", values_to = "value") |>
+  dplyr::mutate(PC = factor(gsub("Dim.", "PC", PC), levels = paste0("PC", 1:10)))
+
+pc_labs <- stats::setNames(paste0(names(p_subj) |> gsub(pattern = "Dim.", replacement = "PC"),
+                                  " (p = ", signif(p_subj, 2), ")"),
+                           paste0("PC", 1:10))
+
+p_d <- subj_long |>
+  ggplot(aes(x = antihypertensive, y = value)) +
+  geom_boxplot(aes(fill = antihypertensive), alpha = 0.25, outlier.shape = NA,
+               colour = "grey30", linewidth = 0.3) +
+  ggbeeswarm::geom_quasirandom(aes(colour = antihypertensive), size = 0.8, alpha = 0.7, width = 0.25) +
+  facet_wrap(~PC, nrow = 2, scales = "free_y", labeller = ggplot2::labeller(PC = pc_labs)) +
+  scale_colour_manual(values = c("grey60", cols[4]), aesthetics = c("colour", "fill"),
+                      name = "antihypertensive\nmedication") +
+  theme_bw() +
+  theme(legend.position = "none",
+        strip.text = element_text(size = 6.5),
+        axis.text = element_text(size = 6.5)) +
+  labs(x = "antihypertensive medication", y = "subject-mean PC value")
+
+p_d
+```
+
+```{r print.s20c, eval = F}
+grDevices::cairo_pdf(here("out/pdf/s20/s20c.pdf"), width = 6.5, height = 3.2)
+print(p_d)
+dev.off()
+```
+
+```{r sourcedata.s20c}
+# anonymised: subjectId replaced by an anonymised integer id (per-file permutation, src/anonymise_ids.R)
+subj_long |>
+  dplyr::mutate(id = anon_ids(subjectId, "s20c")) |>
+  dplyr::select(id, antihypertensive, PC, subject_mean = value) |>
+  dplyr::arrange(id, PC) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here('srcdata/s20c.txt'))
+```
+
+### d) Robustness of time effect estimates (S20d)
+
+Visit effect estimates (M2, M4, M6 vs baseline) from the main minimal model (`value ~ visitId + age_at_consent + bmi_at_consent + (1|subjectId)`) against the same estimates after additional adjustment for antihypertensive medication use, across all features.
+
+```{r scatter.s20d}
+load(here("out/out_lmm_factor.Rdata"))        # main models (helper-lmm.qmd)
+
+visit_terms <- c("visitIdM2", "visitIdM4", "visitIdM6")
+
+orig <- out_lmm$`Minimal model` |>
+  dplyr::select(x, dplyr::all_of(paste0("estimate_", visit_terms))) |>
+  tidyr::pivot_longer(-x, names_to = "term", values_to = "estimate_original",
+                      names_prefix = "estimate_")
+
+adj <- out_lmm_med$`Medication minimal (all)` |>
+  dplyr::select(x, dplyr::all_of(paste0("estimate_", visit_terms))) |>
+  tidyr::pivot_longer(-x, names_to = "term", values_to = "estimate_adjusted",
+                      names_prefix = "estimate_")
+
+comp <- dplyr::inner_join(orig, adj, by = c("x", "term")) |>
+  dplyr::mutate(visit = gsub("visitId", "", term))
+
+cors <- comp |>
+  dplyr::group_by(visit) |>
+  dplyr::summarise(r = cor(estimate_original, estimate_adjusted, use = "complete.obs"),
+                   n = sum(complete.cases(estimate_original, estimate_adjusted)))
+cors
+
+p_b <- comp |>
+  ggplot(aes(x = estimate_original, y = estimate_adjusted)) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", colour = "grey40") +
+  geom_point(size = 0.7, alpha = 0.4, colour = cols[1]) +
+  geom_text(data = cors, aes(label = paste0("r = ", sprintf("%.3f", r))),
+            x = -Inf, y = Inf, hjust = -0.2, vjust = 1.5, size = 3, inherit.aes = F) +
+  facet_wrap(~visit, nrow = 1) +
+  scale_x_continuous(breaks = c(-0.5, -0.25, 0, 0.25, 0.5), labels = c("-0.5", "", "0", "", "0.5")) +
+  theme_bw() +
+  theme(aspect.ratio = 1, panel.spacing.x = unit(1, "lines")) +
+  labs(x = "Visit effect estimate (minimal model)",
+       y = "Visit effect estimate\n(+ antihypertensive medication)")
+
+p_b
+```
+
+```{r print.s20d, eval = F}
+grDevices::cairo_pdf(here("out/pdf/s20/s20d.pdf"), width = 7, height = 2.6)
+print(p_b)
+dev.off()
+```
+
+```{r sourcedata.s20d}
+comp |>
+  dplyr::select(variable = x, visit, estimate_original, estimate_adjusted) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here('srcdata/s20d.txt'))
+```
+
+### Assemble Supplementary Figure S20
+
+Panels `out/pdf/s20/s20a.pdf`–`s20d.pdf` are assembled (layout a | b / c / d, bold panel letters) into `figures-pdf/Figure-S20-Medication.pdf` and `figures-png/Figure-S20-Medication.png` (300 dpi) by a Python script (requires `pymupdf`).
+
+```{bash assemble.s20, eval = F}
+python3 src/assemble_s20_medication.py
+```

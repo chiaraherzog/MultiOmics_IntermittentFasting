@@ -49,13 +49,16 @@ getPermutationComparisonPval <- function(observed, random, variables) {
   results_wide <- results |> tidyr::pivot_wider(names_from = column, values_from = empirical_p) |> 
     dplyr::rename(x = variable)
   
-  # Now, we check: if p value is below 0.05 in results wide -> significant and we take forward the significant p value from the original frame; if not, p value is set to pvalue from results_wide (as a dummy)
+  # Now, we check: if the permutation (empirical) p value in results_wide is below 0.05 -> robust, and we
+  # take forward the observed p value from the original frame; if not, the p value is set to 0.5 (as a dummy).
+  # After the join, ".x" columns hold the observed p values and ".y" columns the permutation p values.
+  # Features without permutation results (not in `variables`) get NA.
   
   permuted <- observed |>
     dplyr::left_join(results_wide, by = 'x') |> 
     rowwise() |>
     dplyr::mutate(across(ends_with(".x"),
-                         ~ ifelse(get(cur_column()) < 0.05, .x, 0.5),
+                         ~ ifelse(get(sub("\\.x$", ".y", cur_column())) < 0.05, .x, 0.5),
                          .names = "{col}"))
   
   # Clean up column names (remove the ".x" suffix)

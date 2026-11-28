@@ -52,23 +52,24 @@ pcaHeatmap <- function(pc.object, df.wide,
   map <- apply(map, 2, function(t) ifelse(t < 0.05, t, NA))
   
   # Relabel columns and rows for better interpretability
-  labLookup =  c('interventionId' = 'interventionId',
-                 'subjectId' = 'subjectId',
-                 'visitId' = 'visitId',
-                 'time' = 'visitId (numerical)',
-                 'compliance' = 'visitId (categorical)',
-                 'comprate' = 'compliance rate (%)',
-                 'smoking_ever' = 'smoking (ever)',
-                 'mpstatrs' = 'menopausal status (at consent)',
-                 'age_at_consent' = 'age (at consent)',
+  # Display labels (sentence case; no raw variable names)
+  labLookup =  c('interventionId' = 'Intervention group',
+                 'subjectId' = 'Participant',
+                 'visitId' = 'Visit',
+                 'time' = 'Time',
+                 'compliance' = 'Compliance',
+                 'comprate' = 'Compliance rate (%)',
+                 'smoking_ever' = 'Smoking (ever)',
+                 'mpstatrs' = 'Menopausal status (at consent)',
+                 'age_at_consent' = 'Age (at consent)',
                  'bmi_at_consent' = 'BMI (at consent)', 
-                 'etohu_curr' = 'current alcohol units/wk',
-                 'diet' = 'dietary preference (at consent)',
-                 'pattern' = 'fasting pattern',
-                 'preg_ever' = 'pregnancy (ever)',
+                 'etohu_curr' = 'Current alcohol units/wk',
+                 'diet' = 'Dietary preference (at consent)',
+                 'pattern' = 'Fasting pattern',
+                 'preg_ever' = 'Pregnancy (ever)',
                  'ocp_curr' = 'OCP (at consent)',
                  'hrt_curr' = 'HRT (at consent)',
-                 'intactcurr' = 'intense activity (current/week)')
+                 'intactcurr' = 'Intense activity (current/week)')
   
   ind <- match(rownames(map), names(labLookup))
   rownames(map) <- labLookup[ind]

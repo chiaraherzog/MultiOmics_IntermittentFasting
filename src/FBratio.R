@@ -76,8 +76,9 @@ plot_FBratio <- function(dat, remove.outliers = F, subset) {
   plot = ggboxplot(df, x = "visitId", y = "FB_ratio") + 
     geom_line(aes(group = subjectId), colour = "#1b69a1", alpha = 0.3) + 
     stat_compare_means(comparisons = compare, paired=TRUE)+ 
-    stat_compare_means(label.y = max(df$FB_ratio)-0.5,
-                       label.x = 1.8) +
+    # room above the brackets, so the top P value is not clipped
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.15))) +
+    # Kruskal-Wallis label removed (test given in the legend)
     ylab("Firmicutes:Bacteroidota ratio") +
     xlab("") +
     theme(legend.position="none") +
@@ -145,8 +146,9 @@ plot_CBratio <- function(dat, remove.outliers = F, subset) {
   plot = ggboxplot(df, x = "visitId", y = "CB_ratio") + 
     geom_line(aes(group = subjectId), colour = "#1b69a1", alpha = 0.3) + 
     stat_compare_means(comparisons = compare, paired=TRUE)+ 
-    stat_compare_means(label.y = max(df$CB_ratio)-0.5,
-                       label.x = 1.8) +
+    # room above the brackets, so the top P value is not clipped
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.15))) +
+    # Kruskal-Wallis label removed (test given in the legend)
     ylab("Clostridia:Bacteroidia ratio") +
     xlab("") +
     theme(legend.position="none") +

@@ -1,39 +1,66 @@
 ---
-title: "Baseline characteristics (T1, ST1)"
+title: "Baseline characteristics (Table 1, Supplementary Table 1, Supplementary Fig. S1b)"
 format:
   html:
     toc: true
+    code-fold: true
+    code-overflow: wrap
+    code-tools: true
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = F, message = F, warning = F, eval = F)
+# Figures
 
+::: {.panel-tabset}
+
+## Supplementary Figure S1
+
+Panel b is drawn on this page; all other panels of Supplementary Fig. S1 are drawn in `fig1-overview.qmd`.
+
+![](figures-png/Figure-S1-Intervention.png)
+
+:::
+
+# Code
+
+## Setup
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = T, message = F, warning = F, eval = F)
+```
+
+```{r libs}
+library(here)
 library(dplyr)
+library(ggplot2)
+library(patchwork)
+library(broom)
 library(gtsummary)
 library(gt)
 library(MultiAssayExperiment)
+
+here::i_am("tab1.qmd")
 
 gtsummary::theme_gtsummary_journal(journal = "jama")
 gtsummary::theme_gtsummary_compact()
 ```
 
+## Table 1 (baseline characteristics by compliance group)
 
-```{r results='asis'}
+```{r tab1, results='asis'}
 source("src/process_and_summarise_data_T1.R")
 
 result_table <- process_and_summarise_data_T1(
   data_raw_path = "data/data_raw.Rdata",
   baseline_change_path = "data/data_baseline_change.Rdata",
   output_html = "out/tab1.html",
-  output_pdf = "out/tab1.pdf"
+  output_pdf = "out/tab1.pdf",
+  output_docx = "out/tab1.docx"
 )
 
 result_table$table
 ```
 
-
-
-```{r eval = F}
+```{r tab1.tests, eval = F}
 # Are any significantly different across groups?
 df <- result_table$data
 
@@ -66,9 +93,17 @@ results <- purrr::map_df(c(numeric_cols, categorical_cols), ~ {
   result <- mutate(result, variable = .x)  # Add column name to the results
   result
 })
+```
 
+## Supplementary Figure S1
+
+### b) BMI change by compliance group, including dropouts
+
+Uses `df <- result_table$data` from the Table 1 chunks.
+
+```{r s1b, eval = F}
 # Plot results
-cols <- c("#1b69a1", "#48a0af", "#71b5a9", "#ec6669", "#f39668", "#bd647d", "#832c9b", "#5f70a8")
+cols <-c("#1b69a1", "#48a0af", "#71b5a9", "#ec6669", "#f39668", "#bd647d", "#832c9b", "#5f70a8")
 
 
 df <- df |> dplyr::mutate(complabel = gsub("<br>", " ", complabel),
@@ -132,7 +167,7 @@ c <- df |> ggplot(aes(x = complabel,
 
 plot <- (b|c|a) + plot_layout(guides = 'collect')
 
-cairo_pdf(here("out/pdf/s1b.pdf"),
+cairo_pdf(here("out/pdf/s1/s1b.pdf"),
           width = 7,
           height = 3.5)
 print(plot)
@@ -141,6 +176,7 @@ dev.off()
 
 
 ```{r sourcedata.dropouts}
+# one row per participant and visit (NA = no BMI at that visit); no identifiers needed (unpaired boxplots)
 out1 <- b$data |> dplyr::select(complabel, M2_bmi) |> 
   dplyr::rename(delta_bmi = M2_bmi) |> 
   dplyr::mutate(visitId = 'M2') |> dplyr::arrange(complabel)
@@ -152,17 +188,17 @@ out3 <- a$data |> dplyr::select(complabel, delta_Body.composition_bmi) |>
   dplyr::rename(delta_bmi = delta_Body.composition_bmi) |> 
   dplyr::mutate(visitId = 'M6') |> dplyr::arrange(complabel)
 
-out <- rbind(out1, out2, out3)
+out <- rbind(out1, out2, out3) |>
+  dplyr::mutate(complabel = trimws(complabel)) # "dropout " -> "dropout"
 
 out |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-              file = 'srcdata/s1b.txt')
+              file = here::here('srcdata/s1b.txt'))
 ```
 
+## Supplementary Table 1 (baseline characteristics by intervention group)
 
-# By compliance group (Supplementary)
-
-```{r}
+```{r stab1}
 load("data/data_raw.Rdata")
 df <- as.data.frame(colData(data)) |> 
   dplyr::filter(visitId == "M0" & interventionId != "S" & is.na(dropout_date)) |> 
@@ -224,7 +260,7 @@ et1 <- df |>
                          missing = "no",
                          statistic = list(all_continuous() ~ "{mean} ({sd})",
                                           Functional.sports.exam_triglycerides ~ "{median} ({IQR})")) |> 
-  modify_header(update = all_stat_cols() ~"<b>{level}</b><br>n = {n}")
+  modify_header(all_stat_cols() ~"<b>{level}</b><br>n = {n}")
 
 et1x <- et1 |> 
   gtsummary::as_gt() |> 

@@ -1,5 +1,5 @@
 ---
-title: "Sensitivity analysis: time (S16)"
+title: "Sensitivity analysis: time (Supplementary Fig. S16)"
 format:
   html:
     toc: true
@@ -8,32 +8,39 @@ format:
     code-tools: true
 ---
 
+# Figures
+
 ::: {.panel-tabset}
 
-# Supplementary Figure 16
+## Supplementary Figure S16
 
-![](figures-png/figure-s16.png)
+![](figures-png/Figure-S16-Model-Sensitivity.png)
+
+:::
 
 # Code
 
+Here we explore the impact of time as ordinal or continuous variable.
+
+## Setup
+
 ```{r setup, include=F}
 knitr::opts_chunk$set(echo = T, message = F, warning = F, eval = F)
+```
+
+```{r libs}
 library(ggvenn)
 library(dplyr)
 library(ggplot2)
 library(ggtext)
 library(viridis)
-```
-
-
-```{r libs, eval = T}
+library(patchwork)
+library(here)
 here::i_am("timeSensitivity.qmd")
 cols <- c("#1b69a1", "#48a0af", "#71b5a9", "#ec6669", "#f39668", "#bd647d", "#832c9b", "#5f70a8")
 ```
 
-Here we explore the impact of time as ordinal or continuous variable.
-
-# Load data
+## Load data
 
 ```{r}
 load(here("out/out_lmm_factor.Rdata"))
@@ -49,38 +56,54 @@ factor <- lapply(factor, FDRcorr)
 continuous <- lapply(continuous, FDRcorr)
 ```
 
-## Minimal model: Overlap of significance with time.
+## Supplementary Figure S16
 
-```{r}
+Code order: minimal model (Model 1; panels a, c–f), then interaction model (Model 2; panels b, g–j). Object names in the code (`a`–`j`) are not the final panel letters; the headings are.
+
+### a) Model 1: overlap of features significant over time (Venn)
+
+```{r s16a}
 minimal_Cat <- factor$`Minimal model` |>
-  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj') 
+  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj')
 
-cat <- minimal_Cat |> 
-  dplyr::filter(rowSums(across(c(p.value_visitIdM6_adj, p.value_visitIdM4_adj, p.value_visitIdM2_adj), ~ . < 0.05)) > 0)
-  
+cat <- minimal_Cat |>
+  dplyr::filter(rowSums(across(c(p.value_visitIdM6_adj, p.value_visitIdM4_adj, p.value_visitIdM2_adj), ~ . < 0.05), na.rm = TRUE) > 0) # na.rm: M0/M6-only features have NA at M2/M4
+
 minimal_Ord <- factor$`Minimal model (ordered)` |>
-  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj') 
+  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj')
 
-ord <- minimal_Ord |> 
-  dplyr::filter(rowSums(across(c( p.value_visitIdOrdered.C_adj,  p.value_visitIdOrdered.L_adj,  p.value_visitIdOrdered.Q_adj), ~ . < 0.05)) > 0)
-  
+ord <- minimal_Ord |>
+  dplyr::filter(rowSums(across(c( p.value_visitIdOrdered.C_adj,  p.value_visitIdOrdered.L_adj,  p.value_visitIdOrdered.Q_adj), ~ . < 0.05), na.rm = TRUE) > 0) # na.rm: M0/M6-only features have NA at M2/M4
+
 minimal_Cont <- continuous$`Minimal model` |>
-  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj') 
+  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj')
 
-cont <- minimal_Cont |> 
+cont <- minimal_Cont |>
   dplyr::filter(p.value_time_adj < 0.05)
 
 list <- lapply(list(cat, ord, cont), function(l){
   l |> dplyr::mutate(x = paste0(assay, x)) |> dplyr::pull(x)
 })
 
-names(list) <- c("Time as factor", "Time as ordinal", "Time as numeric")
+names(list) <- c("Time as factor", "Time as ordinal", "Time as continuous")
 
 a <- ggvenn::ggvenn(list,stroke_size = 0.5, set_name_size = 4,
                text_size = 3,
                fill_color = cols[c(1, 3, 6)])
+```
 
+```{r sourcedata.s16a}
+all_items <- sort(unique(unlist(list)))
+mat <- sapply(list, function(s) as.integer(all_items %in% s))
+df <- data.frame(item = all_items, mat, check.names = FALSE)
 
+df |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s16a.txt'))
+```
+
+### c–d) Model 1: time as factor vs ordinal (estimates, P values)
+
+```{r s16c-d}
 # correlation of estimates (cat/ordinal)
 est <- minimal_Cat |> dplyr::full_join(minimal_Ord, by = c("assay", "x"), suffix = c("cat", "ord"))
 
@@ -89,21 +112,39 @@ b <- est |> ggplot(aes(x = estimate_visitIdM6,
   geom_hex(bins = 70) +
   ggpubr::stat_cor() +
   theme_bw() +
-  theme(axis.title = element_markdown()) +
-  scale_fill_viridis(option = 'H',limits = c(0, 80)) +
-  labs(x = 'estimate (M6)<br>time as <b>factor</b>',
-       y = 'estimate (L)<br>time as <b>ordinal</b>')
+  theme(axis.title.x = element_markdown(), axis.title.y = element_markdown()) +
+  scale_fill_viridis(option = 'H', limits = c(0, 80), oob = scales::squish,
+                     breaks = seq(0, 80, 20), labels = c(0, 20, 40, 60, '≥80')) +
+  labs(x = 'Estimate<br>time as <b>factor</b> (M6)',
+       y = 'Estimate<br>time as <b>ordinal</b> (linear term)')
 
-c <- est |> ggplot(aes(x = -log10(p.value_visitIdM6+1),
-                  y = -log10(p.value_visitIdOrdered.L+1))) +
+c <- est |> ggplot(aes(x = -log10(p.value_visitIdM6),
+                  y = -log10(p.value_visitIdOrdered.L))) +
   geom_hex(bins = 70) +
   ggpubr::stat_cor(method = 'spearman') +
   theme_bw() +
-  theme(axis.title = element_markdown()) +
-  scale_fill_viridis(option = 'H',limits = c(0, 80)) +
-  labs(x = '-log10(p value+1) (M6)<br>time as <b>factor</b>',
-       y = '-log10(p value+1) (L)<br>time as <b>ordinal</b>')
+  theme(axis.title.x = element_markdown(), axis.title.y = element_markdown()) +
+  scale_fill_viridis(option = 'H', limits = c(0, 80), oob = scales::squish,
+                     breaks = seq(0, 80, 20), labels = c(0, 20, 40, 60, '≥80')) +
+  labs(x = '-log<sub>10</sub>(<i>P</i>)<br>time as <b>factor</b> (M6)',
+       y = '-log<sub>10</sub>(<i>P</i>)<br>time as <b>ordinal</b> (linear term)')
+```
 
+```{r sourcedata.s16c-d}
+# c
+b$data |> dplyr::select(estimate_visitIdM6, estimate_visitIdOrdered.L) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s16c.txt'))
+
+# d
+c$data |> dplyr::select(p.value_visitIdM6, p.value_visitIdOrdered.L) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s16d.txt'))
+```
+
+### e–f) Model 1: time as factor vs continuous (estimates, P values)
+
+```{r s16e-f}
 # correlation of estimates (cat-linear)
 est <- minimal_Cat |> dplyr::full_join(minimal_Cont, by = c("assay", "x"), suffix = c("cat", "ord"))
 
@@ -112,93 +153,87 @@ d <- est |> ggplot(aes(x = estimate_visitIdM6,
   geom_hex(bins = 70) +
   ggpubr::stat_cor() +
   theme_bw() +
-  theme(axis.title = element_markdown()) +
-  scale_fill_viridis(option = 'H',limits = c(0, 80)) +
-  labs(x = 'estimate (M6)<br>time as <b>factor</b>',
-       y = 'estimate (time)<br>time as <b>continuous</b>')
+  theme(axis.title.x = element_markdown(), axis.title.y = element_markdown()) +
+  scale_fill_viridis(option = 'H', limits = c(0, 80), oob = scales::squish,
+                     breaks = seq(0, 80, 20), labels = c(0, 20, 40, 60, '≥80')) +
+  labs(x = 'Estimate<br>time as <b>factor</b> (M6)',
+       y = 'Estimate<br>time as <b>continuous</b>')
 
 
-e <- est |> ggplot(aes(x = -log10(p.value_visitIdM6+1),
-                       y = -log10(p.value_time+1))) +
+e <- est |> ggplot(aes(x = -log10(p.value_visitIdM6),
+                       y = -log10(p.value_time))) +
   geom_hex(bins = 70) +
   ggpubr::stat_cor(method = 'spearman') +
   theme_bw() +
-  theme(axis.title = element_markdown()) +
-  scale_fill_viridis(option = 'H',limits = c(0, 80)) +
-  labs(x = '-log10(p value+1) (M6)<br>time as <b>factor</b>',
-       y = '-log10(p value+1) (time)<br>time as <b>continuous</b>')
+  theme(axis.title.x = element_markdown(), axis.title.y = element_markdown()) +
+  scale_fill_viridis(option = 'H', limits = c(0, 80), oob = scales::squish,
+                     breaks = seq(0, 80, 20), labels = c(0, 20, 40, 60, '≥80')) +
+  labs(x = '-log<sub>10</sub>(<i>P</i>)<br>time as <b>factor</b> (M6)',
+       y = '-log<sub>10</sub>(<i>P</i>)<br>time as <b>continuous</b>')
 
 
 ((a) | ((b/c)|(d/e))) + plot_layout(guides = 'collect')
 ```
 
-
-```{r sourcedata.overlaps}
-# a
-all_items <- sort(unique(unlist(list)))
-mat <- sapply(list, function(s) as.integer(all_items %in% s))
-df <- data.frame(item = all_items, mat, check.names = FALSE)
-
-df |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16a.txt')
-
-# c
-b$data |> dplyr::select(estimate_visitIdM6, estimate_visitIdOrdered.L) |>
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16c.txt')
-
-# d
-c$data |> dplyr::select(p.value_visitIdM6, p.value_visitIdOrdered.L) |>
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16d.txt')
-
+```{r sourcedata.s16e-f}
 # e
 d$data |> dplyr::select(estimate_visitIdM6, estimate_time) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16e.txt')
+                   file = here::here('srcdata/s16e.txt'))
 
 # f
 e$data |> dplyr::select(p.value_visitIdM6, p.value_time) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16f.txt')
-
+                   file = here::here('srcdata/s16f.txt'))
 ```
 
-## Interaction model: Overlap of significance with time.
+### b) Model 2 (time × compliance): overlap of significant interaction terms (Venn)
 
-```{r}
+```{r s16b}
 minimal_Cat <- factor$`Basic model with BMI` |>
-  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj')  
+  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj')
 
-cat <- minimal_Cat |> 
-  dplyr::filter(rowSums(across(c(`p.value_visitIdM6:compliancehigh_adj`, `p.value_visitIdM4:compliancehigh_adj`, `p.value_visitIdM2:compliancehigh_adj`), ~ . < 0.05)) > 0)
-  
+cat <- minimal_Cat |>
+  dplyr::filter(rowSums(across(c(`p.value_visitIdM6:compliancehigh_adj`, `p.value_visitIdM4:compliancehigh_adj`, `p.value_visitIdM2:compliancehigh_adj`), ~ . < 0.05), na.rm = TRUE) > 0) # na.rm: M0/M6-only features have NA at M2/M4
+
 
 minimal_Ord <- factor$`Basic model with BMI - ordered` |>
   dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj')
 
-ord <- minimal_Ord |> 
-dplyr::filter(rowSums(across(c(`p.value_visitIdOrdered.C:compliancehigh_adj`, 
-                               `p.value_visitIdOrdered.L:compliancehigh_adj`, 
-                               `p.value_visitIdOrdered.Q:compliancehigh_adj`), ~ . < 0.05)) > 0)
-  
+ord <- minimal_Ord |>
+dplyr::filter(rowSums(across(c(`p.value_visitIdOrdered.C:compliancehigh_adj`,
+                               `p.value_visitIdOrdered.L:compliancehigh_adj`,
+                               `p.value_visitIdOrdered.Q:compliancehigh_adj`), ~ . < 0.05), na.rm = TRUE) > 0) # na.rm: M0/M6-only features have NA at M2/M4
+
 
 minimal_Cont <- continuous$`Basic model with BMI` |>
-  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj') 
+  dplyr::filter(!grepl("families:[ ]clr|ASVs$|resonance:[ ]clr", assay) & x != 'ImmAge_gen_adj')
 
-cont <- minimal_Cont |> 
+cont <- minimal_Cont |>
   dplyr::filter(`p.value_time:compliancehigh_adj` < 0.05)
 
 list <- lapply(list(cat, ord, cont), function(l){
   l |> dplyr::mutate(x = paste0(assay, x)) |> dplyr::pull(x)
 })
-names(list) <- c("Time as factor", "Time as ordinal", "Time as numeric")
+names(list) <- c("Time as factor", "Time as ordinal", "Time as continuous")
 
 f <- ggvenn::ggvenn(list,stroke_size = 0.5, set_name_size = 4,
                text_size = 3,
                fill_color = cols[c(1, 3, 6)])
+```
 
+```{r sourcedata.s16b}
+all_items <- sort(unique(unlist(list)))
+mat <- sapply(list, function(s) as.integer(all_items %in% s))
+df <- data.frame(item = all_items, mat, check.names = FALSE)
 
+df |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s16b.txt'))
+```
+
+### g–h) Model 2: time × compliance, factor vs ordinal (estimates, P values)
+
+```{r s16g-h}
 # correlation of estimates (cat/ordinal)
 est <- minimal_Cat |> dplyr::full_join(minimal_Ord, by = c("assay", "x"), suffix = c("cat", "ord"))
 
@@ -207,21 +242,42 @@ g <- est |> ggplot(aes(x = `estimate_visitIdM6:compliancehigh`,
   geom_hex(bins = 70) +
   ggpubr::stat_cor() +
   theme_bw() +
-  theme(axis.title = element_markdown()) +
-  scale_fill_viridis(option = 'H',limits = c(0, 80)) +
-  labs(x = 'estimate (time X compliance)<br>time as <b>factor</b>',
-       y = 'estimate (time X compliance)<br>time as <b>ordinal</b>')
+  theme(axis.title.x = element_markdown(), axis.title.y = element_markdown()) +
+  scale_fill_viridis(option = 'H', limits = c(0, 80), oob = scales::squish,
+                     breaks = seq(0, 80, 20), labels = c(0, 20, 40, 60, '≥80')) +
+  labs(x = 'Estimate (time × compliance)<br>time as <b>factor</b> (M6)',
+       y = 'Estimate (time × compliance)<br>time as <b>ordinal</b> (linear term)')
 
-h <- est |> ggplot(aes(x = -log10(`p.value_visitIdM6:compliancehigh`+1),
-                  y = -log10(`p.value_visitIdOrdered.L:compliancehigh`+1))) +
+h <- est |> ggplot(aes(x = -log10(`p.value_visitIdM6:compliancehigh`),
+                  y = -log10(`p.value_visitIdOrdered.L:compliancehigh`))) +
   geom_hex(bins = 70) +
   ggpubr::stat_cor(method = 'spearman') +
   theme_bw() +
-  theme(axis.title = element_markdown()) +
-  scale_fill_viridis(option = 'H',limits = c(0, 80)) +
-  labs(x = '-log10(p value+1) (time X compliance)<br>time as <b>factor</b>',
-       y = '-log10(p value+01 (time X compliance)<br>time as <b>ordinal</b>')
+  theme(axis.title.x = element_markdown(), axis.title.y = element_markdown()) +
+  scale_fill_viridis(option = 'H', limits = c(0, 80), oob = scales::squish,
+                     breaks = seq(0, 80, 20), labels = c(0, 20, 40, 60, '≥80')) +
+  labs(x = '-log<sub>10</sub>(<i>P</i>) (time × compliance)<br>time as <b>factor</b> (M6)',
+       y = '-log<sub>10</sub>(<i>P</i>) (time × compliance)<br>time as <b>ordinal</b> (linear term)')
+```
 
+```{r sourcedata.s16g-h}
+# g
+g$data |> dplyr::select( `estimate_visitIdM6:compliancehigh`,
+                         `estimate_visitIdOrdered.L:compliancehigh`) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s16g.txt'))
+
+
+# h
+h$data |> dplyr::select( `p.value_visitIdM6:compliancehigh`,
+                         `p.value_visitIdOrdered.L:compliancehigh`) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s16h.txt'))
+```
+
+### i–j) Model 2: time × compliance, factor vs continuous (estimates, P values)
+
+```{r s16i-j}
 # correlation of estimates (cat-linear)
 est <- minimal_Cat |> dplyr::full_join(minimal_Cont, by = c("assay", "x"), suffix = c("cat", "num"))
 
@@ -230,70 +286,49 @@ i <- est |> ggplot(aes(x = `estimate_visitIdM6:compliancehigh`,
   geom_hex(bins = 70) +
   ggpubr::stat_cor() +
   theme_bw() +
-  theme(axis.title = element_markdown()) +
-  scale_fill_viridis(option = 'H',limits = c(0, 80)) +
-  labs(x = 'estimate (time X compliance)<br>time as <b>factor</b>',
-       y = 'estimate (time X compliance)<br>time as <b>continuous</b>')
+  theme(axis.title.x = element_markdown(), axis.title.y = element_markdown()) +
+  scale_fill_viridis(option = 'H', limits = c(0, 80), oob = scales::squish,
+                     breaks = seq(0, 80, 20), labels = c(0, 20, 40, 60, '≥80')) +
+  labs(x = 'Estimate (time × compliance)<br>time as <b>factor</b> (M6)',
+       y = 'Estimate (time × compliance)<br>time as <b>continuous</b>')
 
 
-j <- est |> ggplot(aes(x = -log10(`p.value_visitIdM6:compliancehigh`+1),
-                       y = -log10(`p.value_time:compliancehigh`+1))) +
+j <- est |> ggplot(aes(x = -log10(`p.value_visitIdM6:compliancehigh`),
+                       y = -log10(`p.value_time:compliancehigh`))) +
   geom_hex(bins = 70) +
   ggpubr::stat_cor(method = 'spearman') +
   theme_bw() +
-  theme(axis.title = element_markdown()) +
-  scale_fill_viridis(option = 'H',limits = c(0, 80)) +
-  labs(x = '-log10(p value+1) (time X compliance)<br>time as <b>factor</b>',
-       y = '-log10(p value+1) (time X compliance)<br>time as <b>continuous</b>')
+  theme(axis.title.x = element_markdown(), axis.title.y = element_markdown()) +
+  scale_fill_viridis(option = 'H', limits = c(0, 80), oob = scales::squish,
+                     breaks = seq(0, 80, 20), labels = c(0, 20, 40, 60, '≥80')) +
+  labs(x = '-log<sub>10</sub>(<i>P</i>) (time × compliance)<br>time as <b>factor</b> (M6)',
+       y = '-log<sub>10</sub>(<i>P</i>) (time × compliance)<br>time as <b>continuous</b>')
 ```
 
-```{r sourcedata.overlaps2}
-# b
-all_items <- sort(unique(unlist(list)))
-mat <- sapply(list, function(s) as.integer(all_items %in% s))
-df <- data.frame(item = all_items, mat, check.names = FALSE)
-
-df |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16b.txt')
-
-# g
-g$data |> dplyr::select( `estimate_visitIdM6:compliancehigh`,
-                         `estimate_visitIdOrdered.L:compliancehigh`) |>
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16g.txt')
-
-
-# h
-h$data |> dplyr::select( `p.value_visitIdM6:compliancehigh`,
-                         `p.value_visitIdOrdered.L:compliancehigh`) |>
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16h.txt')
-# i 
+```{r sourcedata.s16i-j}
+# i
 i$data |> dplyr::select( `estimate_visitIdM6:compliancehigh`,
                          `estimate_time:compliancehigh`) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16i.txt')
+                   file = here::here('srcdata/s16i.txt'))
 
 # j
 j$data |> dplyr::select( `p.value_visitIdM6:compliancehigh`,
                          `p.value_time:compliancehigh`) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s16j.txt')
-
+                   file = here::here('srcdata/s16j.txt'))
 ```
 
+### Assemble Supplementary Figure S16
 
+Assembled in code (panel letters a–j from `plot_annotation(tag_levels = 'a')`).
 
-# Prepare a figure
-
-```{r}
+```{r assemble.s16}
 library(patchwork)
 plot <- (((a + plot_annotation(subtitle = 'Basic model'))/(f + plot_annotation(subtitle = 'Interaction model'))) | ((b|c)/(d|e)/(g|h)/(i|j))) + plot_layout(guide = 'collect') + plot_annotation(tag_levels = 'a')
 
 plot
 
 
-ggsave(plot, file = "figures-png/e13-model-sensitivity.png", width = 12, height = 14, dpi = 600)
+ggsave(plot, file = here::here("figures-png/Figure-S16-Model-Sensitivity.png"), width = 12, height = 14, dpi = 600)
 ```
-
-::: {.panel-tabset}

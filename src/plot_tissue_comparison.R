@@ -60,16 +60,21 @@ plot_tissue_comparison <- function(dat_cerv,
   
   if(fdr){
     
+    # Load the precomputed Wilcoxon results here (local copy), so the function does not
+    # depend on a `wilcoxon_tests` object having been loaded into the global environment
+    load(here::here("out/wilcoxon-tests.Rdata"))
+    
     # Set up the variable filter
     filter <- if(!is.null(variable_blood)){
       "(assay %in% c('Composite methylation scores: buccal', 'Composite methylation scores: cervical') & x %in% variable) | (assay %in% c('Composite methylation scores: blood') & x %in% variable_blood)"
     } else {
-      "(assay %in% c('Composite methylation scores: buccal', 'Composite methylation scores: cervical', 'Composite methylation scores: buccal') & x %in% variable)"
+      "(assay %in% c('Composite methylation scores: buccal', 'Composite methylation scores: cervical', 'Composite methylation scores: blood') & x %in% variable)"
     }
     
     get_fdr_compliance_pvals <- function(wilcoxon_tests = wilcoxon_tests, filter_high = filter_high){
       
-      if(filter_high == F){
+      # P values must come from the same population that is plotted
+      if(filter_high == T){
         comp <- "high compliance only"
       } else {
         comp <- "overall"
@@ -83,9 +88,11 @@ plot_tissue_comparison <- function(dat_cerv,
           dplyr::mutate(visitId = gsub("p_|_adj", "", name),  
                         p_value_label = ifelse(p == 'p.signif', gtools::stars.pval(value), signif(value, 3)),
                         p_value = paste0(signif(value, 2), gsub("[.]", "", p_value_label)),
+                        # significant (FDR < 0.05) labels are drawn in bold
+                        face = ifelse(!is.na(value) & value < 0.05, "bold", "plain"),
                         group1 = 'M0',
                         group2 = visitId) |> 
-          dplyr::select(x, assay, visitId, p_value, p_value_label, group1, group2) |> 
+          dplyr::select(x, assay, visitId, p_value, face, p_value_label, group1, group2) |> 
           dplyr::ungroup()
         
         return(long_pval)
@@ -117,9 +124,9 @@ plot_tissue_comparison <- function(dat_cerv,
       geom_boxplot(outlier.shape = NA,
                    aes(fill = sampletype),
                    alpha = 0.2) +
-      # geom_line(aes(group = subjectId,
-      #               colour = sampletype),
-      #           alpha = 0.2) +
+      geom_line(aes(group = subjectId,
+                    colour = sampletype),
+                alpha = 0.2) +
       facet_wrap2(~sampletype,strip = stripcol) +
       scale_colour_manual(values = colours,
                           aesthetics = c('fill', 'colour')) +
@@ -129,22 +136,20 @@ plot_tissue_comparison <- function(dat_cerv,
             legend.position = 'none') +
       labs(x = '',
            y = ylab) +
-      ggpubr::stat_pvalue_manual(
+      # geom_bracket directly (stat_pvalue_manual does not pass a per-label fontface through)
+      ggpubr::geom_bracket(
              data = fdr_p,
-             hide.ns = T,
+             aes(xmin = xmin, xmax = xmax, y.position = ypos,
+                 label = p_value,      # FDR-corrected P value (+ stars)
+                 fontface = face),     # bold if FDR < 0.05
+             inherit.aes = FALSE,
              bracket.nudge.y = c(rep(0, 3),
                                  rep(-0.45, 3),
                                  rep(-0.7, 3)),
              step.increase = 0.065,
-             label = 'p_value',  # Column containing the p-value significance label
-             xmin = 'xmin',            # x-axis start for the comparison bracket
-             xmax = 'xmax',            # x-axis end for the comparison bracket
-             y.position = 'ypos',      # y-position for the bracket
-             size = 2.7,               # Font size for the p-value labels
-             tip.length = 0.01,        # Adjust as necessary to control the length of the bracket tips
-             bracket.size = 0.3,       # Adjust thickness of the brackets
-             remove.bracket = FALSE    # Set to FALSE to keep the brackets visible  
-             
+             label.size = 2.7,         # Font size for the p-value labels
+             tip.length = 0.01,        # Length of the bracket tips
+             size = 0.3                # Bracket line width
            )
       
       

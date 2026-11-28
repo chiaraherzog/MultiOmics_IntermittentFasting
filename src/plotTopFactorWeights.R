@@ -32,18 +32,24 @@ plotTopFactorWeights <- function(mofa, factorFilter,
     dplyr::mutate(feature = gsub("_Composite methylation scores: buccal|_Composite methylation scores: cervical|_Composite methylation scores: blood|_Saliva microbiome: families|_Urine nuclear magnetic resonance: normalized|_Saliva nuclear magnetic resonance: normalized|_Methylation PCs: cervical|_Methylation PCs: blood|_Methylation PCs: buccal|_Stool microbiome: families", "", feature)) |> 
     dplyr::left_join(vars, by = c("feature" = "x",
                                   "view" = "assay")) |> 
-    dplyr::mutate(aname2 = case_when(grepl("methylation", view) & grepl("buccal", view) ~ "Buccal methylation scores",
-                                     grepl("methylation", view) & grepl("blood", view) ~ "Blood methylation scores",
-                                     grepl("methylation", view) & grepl("cervical", view) ~ "Cervical methylation scores",
+    dplyr::mutate(aname2 = case_when(grepl("methylation", view) & grepl("buccal", view) ~ "Buccal methylation biomarkers",
+                                     grepl("methylation", view) & grepl("blood", view) ~ "Blood methylation biomarkers",
+                                     grepl("methylation", view) & grepl("cervical", view) ~ "Cervical methylation biomarkers",
                                      grepl("Saliva", view, ignore.case = T) & grepl("nuclear", view) ~ "Saliva metabolome",
-                                     grepl("Saliva", view, ignore.case = T) & !grepl("metabolome", view) ~ "Saliva microbiome",
+                                     grepl("Saliva microbiome: families", view) ~ "Oral microbiome: families",
+                                     grepl("Saliva microbiome", view) ~ "Oral microbiome: ASVs",
                                      grepl("Urine", view, ignore.case = T) & grepl("nuclear", view) ~ "Urine metabolome",
-                                     grepl("Stool", view, ignore.case = T) ~ "Faecal microbiome",
+                                     grepl("Stool microbiome: families", view) ~ "Gut microbiome: families",
+                                     grepl("Stool microbiome", view) ~ "Gut microbiome: ASVs",
+                                     grepl("^Flow cytometry", view) ~ "Immune cells",
+                                     view %in% c("Blood haemogram", "Blood test") ~ "Routine bloods",
                                      TRUE ~ view),
                   label = ifelse(is.na(label), feature, label),
-                  label = ifelse(grepl("Flow", aname2), gsub("[+]", "<sup>+</sup>", label),
+                  # superscript +/- in flow cytometry marker names (keyed on the raw view,
+                  # since the display group is now "Immune cells")
+                  label = ifelse(grepl("^Flow", view), gsub("[+]", "<sup>+</sup>", label),
                                  label),
-                  label = ifelse(grepl("Flow", aname2), gsub("[-]", "<sup>-</sup>", label),
+                  label = ifelse(grepl("^Flow", view), gsub("[-]", "<sup>-</sup>", label),
                                  label)
     )
   

@@ -43,18 +43,18 @@ loadRMcorr <- function(filter_ASV = F){
                    "Flow cytometry: stimulated T cells" = "Flow cytometry:\nimmune cell stimulation",
                    "Flow cytometry: unstimulated T cells" = "Flow cytometry:\nimmune cell stimulation",
                    "Blood haemogram" = "Routine\nbloods",
-                   "Skin histology and transepidermal water loss assay" = "Functional\nclinical measures",
+                   "Skin histology and transepidermal water loss assay" = "Functional\nclinical features",
                    "Body composition" = "Body\ncomposition",
-                   "Vascular and body sonography" = "Functional\nclinical measures",
-                   "Composite methylation scores: buccal" = "Buccal\nmethylation",
-                   "Composite methylation scores: cervical" = "Cervical\nmethylation",
-                   "Composite methylation scores: blood" = "Blood\nmethylation",
+                   "Vascular and body sonography" = "Functional\nclinical features",
+                   "Composite methylation scores: buccal" = "Buccal methylation\nbiomarkers",
+                   "Composite methylation scores: cervical" = "Cervical methylation\nbiomarkers",
+                   "Composite methylation scores: blood" = "Blood methylation\nbiomarkers",
                    "Urine nuclear magnetic resonance: normalized" = "Urine\nmetabolome",
                    "Saliva nuclear magnetic resonance: normalized" = "Saliva\nmetabolome",
                    "Saliva nuclear magnetic resonance: normalized-log" = "Saliva\nmetabolome-log",
                    "Urine nuclear magnetic resonance: normalized-log" = "Urine\nmetabolome-log",
-                   "Saliva microbiome: families" = "Saliva\nmicrobiome",
-                   "Stool microbiome: families" = "Stool\nmicrobiome",
+                   "Saliva microbiome: families" = "Oral\nmicrobiome",
+                   "Stool microbiome: families" = "Gut\nmicrobiome",
                    "Immune age: general" = "Immune\nage",
                    "ImmuneSMK" = 'ImmuneSMK')
   
@@ -65,11 +65,11 @@ loadRMcorr <- function(filter_ASV = F){
   
   corr <- corr |> 
     dplyr::mutate(assay1_relab = case_when((grepl("exam", assay1_relab) & !grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure1)) ~ "Routine\nbloods",
-                                     ((grepl("exam", assay1_relab) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure1)) | grepl("pwv|imt|plaque", measure1)) ~ "Functional\nclinical measures",
+                                     ((grepl("exam", assay1_relab) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure1)) | grepl("pwv|imt|plaque", measure1)) ~ "Functional\nclinical features",
                                      grepl("bmi|weight|scfat|vifat|bcm|ecw|fm", measure1) ~ "Body\ncomposition",
                                      TRUE ~ assay1_relab),
                   assay2_relab = case_when((grepl("exam", assay2_relab) & !grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure2)) ~ "Routine\nbloods",
-                                     ((grepl("exam", assay2_relab) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure2)) | grepl("pwv|imt|plaque", measure2)) ~ "Functional\nclinical measures",
+                                     ((grepl("exam", assay2_relab) & grepl("_fe|_fv|_sysbp|_diabp|_vo2max|_rel|_abs|_max", measure2)) | grepl("pwv|imt|plaque", measure2)) ~ "Functional\nclinical features",
                                      grepl("bmi|weight|scfat|vifat|bcm|ecw|fm", measure2) ~ "Body\ncomposition",
                                      TRUE ~ assay2_relab))
   
@@ -77,10 +77,10 @@ loadRMcorr <- function(filter_ASV = F){
   corr <- corr |>
     dplyr::filter(assay1_relab != assay2_relab & !(assay1_relab == 'Immune\nage' & grepl("cytometry", assay2_relab)) & !(assay2_relab == 'Immune\nage' & grepl("cytometry", assay1_relab))) |>
     dplyr::filter(assay1_relab != assay2_relab & !(assay1_relab == 'ImmuneSMK' & grepl("cytometry", assay2_relab)) & !(assay2_relab == 'ImmuneSMK' & grepl("cytometry", assay1_relab))) |>
-    dplyr::filter(!(grepl("Saliva\nmicrobiome", assay1_relab) & grepl("Saliva\nmicrobiome", assay2_relab))) |> 
-    dplyr::filter(!(grepl("Stool\nmicrobiome", assay1_relab) & grepl("Stool\nmicrobiome", assay2_relab))) |> 
-    dplyr::filter(!(grepl("Saliva\nmicrobiome", assay1_relab) & grepl("Saliva microbiome: ASVs", assay2_relab))) |> 
-    dplyr::filter(!(grepl("Stool\nmicrobiome", assay1_relab) & grepl("Stool microbiome: ASVs", assay2_relab))) |> 
+    dplyr::filter(!(grepl("Oral\nmicrobiome", assay1_relab) & grepl("Oral\nmicrobiome", assay2_relab))) |>
+    dplyr::filter(!(grepl("Gut\nmicrobiome", assay1_relab) & grepl("Gut\nmicrobiome", assay2_relab))) |>
+    dplyr::filter(!(grepl("Oral\nmicrobiome", assay1_relab) & grepl("Saliva microbiome: ASVs", assay2_relab))) |>
+    dplyr::filter(!(grepl("Gut\nmicrobiome", assay1_relab) & grepl("Stool microbiome: ASVs", assay2_relab))) |>
     dplyr::filter(!(grepl("Saliva\nmetabolome", assay1_relab) & grepl("Saliva\nmetabolome", assay2_relab))) |> 
     dplyr::filter(!(grepl("Urine\nmetabolome", assay1_relab) & grepl("Urine\nmetabolome", assay2_relab)))
   

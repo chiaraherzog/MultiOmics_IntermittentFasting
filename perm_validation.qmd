@@ -1,5 +1,5 @@
 ---
-title: "Permutation strategy validation under the null hypothesis"
+title: "Permutation strategy validation under the null hypothesis (Supplementary Fig. S21)"
 format:
   html:
     toc: true
@@ -7,13 +7,27 @@ format:
     code-overflow: wrap
     code-tools: true
 ---
-  
+
+# Figures
+
+::: {.panel-tabset}
+
+## Supplementary Figure S21
+
+![](figures-png/Figure-S21-Permutation.png)
+
+:::
+
+# Code
+
+## Setup
+
 ```{r setup, include=F}
 knitr::opts_chunk$set(echo = T, message = F, warning = F, eval = F)
 ```
 
 
-```{r libs, eval = T}
+```{r libs}
 
 library(dplyr)
 library(data.table)
@@ -24,6 +38,8 @@ library(purrr)
 library(tidyr)
 library(ggplot2)
 library(future.apply)
+library(MultiAssayExperiment)
+library(patchwork)
 
 here::i_am("perm_validation.qmd")
 
@@ -84,7 +100,7 @@ design <- df %>% dplyr::select(subjectId, interventionId, visitId, age_at_consen
 
 ```{r sim_par}
 
-n_null_simulations <- 100
+n_null_simulations <- 500
 n_permutations <- 100
 alpha <- 0.05
 set.seed(134)
@@ -206,9 +222,11 @@ run_permutation_analysis <- function(df, test_term){
 
 ```
 
-# Simulation visitID
+## Supplementary Figure S21
 
-`r n_null_simulations` simulations, `r n_permutations` permutations for visitId = M6.
+### Simulation: visit (M6 vs M0)
+
+500 simulations (`n_null_simulations`), 100 permutations each (`n_permutations`) for visitId = M6.
 
 
 ```{r run_m6, eval = F}
@@ -232,11 +250,12 @@ save(null_results, file = "out/perm_sim_m6.Rdata")
 
 ```
 
-## Type I error estimation
+#### Type I error estimation
 
 ```{r}
 
 load("out/perm_sim_m6.Rdata")
+testing <- "visitIdM6"
 
 type1_error <- mean(
   null_results$empirical_p < alpha
@@ -251,26 +270,24 @@ tibble(
 
 ```
 
-## Distribution of permutation p-values
-
-### Across null simulations
+### a) Distribution of empirical permutation P values across null simulations: visit (M6 vs M0)
 
 Under the null, permutation p-values should approximately follow a uniform distribution (P value exact one-sample Kolmogorov-Smironov test > 0.05).
 
-```{r}
+```{r s21a}
 
 p1 <- null_results %>%
   ggplot(
     aes(empirical_p)
   )+
   geom_histogram(
-    bins=20
+    bins=25
   )+
   xlim(0,1)+
   labs(
     x="Empirical permutation P value",
     y="Count",
-    title="Term = visitIdM6"
+    title="Visit (M6 vs M0)"
   ) +
   geom_vline(xintercept = 0.05, linetype = "dashed") +
   theme_classic()
@@ -295,7 +312,33 @@ summary_m6 <- tibble(
 
 ```
 
-### Underlying p-values (pooled)
+### b) QQ plot of empirical permutation P values against the uniform distribution: visit (M6 vs M0)
+
+```{r s21b}
+
+p2 <- null_results %>%
+  ggplot(aes(sample = empirical_p)) +
+  geom_qq(distribution = qunif, size = 1.5) +
+  geom_qq_line(distribution = qunif, linetype = "dashed") +
+  labs(
+    x = "Theoretical quantiles (uniform)",
+    y = "Observed quantiles (empirical permutation P value)",
+    title = "Visit (M6 vs M0)"
+  ) +
+  theme_classic()
+
+
+```
+
+```{r sourcedata.s21ab}
+# a-b: empirical permutation P value of each null simulation (histogram in a, QQ plot in b)
+p1$data |>
+  dplyr::transmute(simulation = dplyr::row_number(), empirical_p) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s21ab.txt'))
+```
+
+#### Underlying p-values, pooled (not in the figure)
 
 ```{r}
 all_perm_p <- unlist(null_results$permuted_distribution)
@@ -305,19 +348,19 @@ ggplot(data.frame(p=all_perm_p), aes(p)) +
   labs(
     x="P values generated during permutation under the null",
     y="Count",
-    title="Term = visitIdM6"
+    title="Visit (M6 vs M0)"
   ) +
   theme_classic()
 
 ks.test(all_perm_p, "punif")
 ```
 
-# Simulation interaction
+### Simulation: visit × intervention (M6 × IF plus MCT)
 
-`r n_null_simulations` simulations, `r n_permutations` permutations for visitIdM6:interventionIdK.
+500 simulations (`n_null_simulations`), 100 permutations each (`n_permutations`) for visitIdM6:interventionIdK.
 
 
-```{r run_m6, eval = F}
+```{r run_int, eval = F}
 
 testing <- "visitIdM6:interventionIdK"
 
@@ -338,11 +381,12 @@ save(null_results, file = "out/perm_sim_int.Rdata")
 
 ```
 
-## Type I error estimation
+#### Type I error estimation
 
 ```{r}
 
 load("out/perm_sim_int.Rdata")
+testing <- "visitIdM6:interventionIdK"
 
 type1_error <- mean(
   null_results$empirical_p < alpha
@@ -357,26 +401,24 @@ tibble(
 
 ```
 
-## Distribution of permutation p-values
-
-### Across null simulations
+### c) Distribution of empirical permutation P values across null simulations: visit × intervention (M6 × IF plus MCT)
 
 Under the null, permutation p-values should approximately follow a uniform distribution (P value exact one-sample Kolmogorov-Smironov test > 0.05).
 
-```{r}
+```{r s21c}
 
-p2 <- null_results %>%
+p3 <- null_results %>%
   ggplot(
     aes(empirical_p)
   )+
   geom_histogram(
-    bins=20
+    bins=25
   )+
   xlim(0,1)+
   labs(
     x="Empirical permutation P value",
     y="Count",
-    title="Term = visitIdM6:interventionIdK"
+    title="Visit × intervention (M6 × IF plus MCT)"
   ) +
   geom_vline(xintercept = 0.05, linetype = "dashed") +
   theme_classic()
@@ -401,7 +443,30 @@ summary_int <- tibble(
 
 ```
 
-### Underlying p-values (pooled)
+### d) QQ plot of empirical permutation P values against the uniform distribution: visit × intervention (M6 × IF plus MCT)
+
+```{r s21d}
+p4 <- null_results %>%
+  ggplot(aes(sample = empirical_p)) +
+  geom_qq(distribution = qunif, size = 1.5) +
+  geom_qq_line(distribution = qunif, linetype = "dashed") +
+  labs(
+    x = "Theoretical quantiles (uniform)",
+    y = "Observed quantiles (empirical permutation P value)",
+    title = "Visit × intervention (M6 × IF plus MCT)"
+  ) +
+  theme_classic()
+```
+
+```{r sourcedata.s21cd}
+# c-d: empirical permutation P value of each null simulation (histogram in c, QQ plot in d)
+p3$data |>
+  dplyr::transmute(simulation = dplyr::row_number(), empirical_p) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s21cd.txt'))
+```
+
+#### Underlying p-values, pooled (not in the figure)
 
 ```{r}
 all_perm_p <- unlist(null_results$permuted_distribution)
@@ -411,7 +476,7 @@ ggplot(data.frame(p=all_perm_p), aes(p)) +
   labs(
     x="P values generated during permutation under the null",
     y="Count",
-    title="Term = visitIdM6"
+    title="Visit × intervention (M6 × IF plus MCT)"
   ) +
   theme_classic()
 
@@ -419,7 +484,7 @@ ks.test(all_perm_p, "punif")
 ```
 
 
-# Summary
+### Summary
 
 ```{r}
 
@@ -428,29 +493,20 @@ summary_table
 
 ```
 
+### Assemble Supplementary Figure S21
+
+Assembled in code (panel letters a–d from `plot_annotation(tag_levels = "a")`).
+
 ```{r print.supplementary, eval = F}
 
-p <- p1 + p2
+p <- (p1 + p2) / (p3 + p4) + plot_annotation(tag_levels = "a")
 
 ggsave(p,
-       filename = 'figures-png/val_perm.png',
+       filename = here::here('figures-png/Figure-S21-Permutation.png'),
        dpi = 600,
        width = 10,
-       height = 4,
+       height = 8,
        unit = 'in')
 ```
 
-```{sourcedata.p1.p2}
-p1$data %>%
-  mutate(row_id = row_number()) %>%
-  unnest_wider(permuted_distribution, names_sep = "_") |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s20_1.txt')
-
-p2$data %>%
-  mutate(row_id = row_number()) %>%
-  unnest_wider(permuted_distribution, names_sep = "_") |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s20_2.txt')
-```
 

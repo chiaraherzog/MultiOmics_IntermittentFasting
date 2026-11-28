@@ -292,8 +292,8 @@ load(here('out/rmcorr_change.Rdata'))
 rmcorr_change <- res_change
 
 labelRMCorr <- function(obj){
-  # Load and p adjust
-  tmp <- rmcorr_change |> 
+  # Load and p adjust (uses the object passed in: raw-value or change-from-baseline results)
+  tmp <- obj |> 
     dplyr::filter(!grepl("ImmAge_gen_adj", measure1) | !grepl("ImmAge_gen_adj", measure2)) |> 
     dplyr::filter(measure1 != measure2) |> 
     dplyr::group_by(measure1) |> 
@@ -370,8 +370,9 @@ corr <- rmcorr_cleaned |>
   
   dplyr::filter(assay_lab1 != assay_lab2) |> 
   
+  # ImmuneAge is a weighted sum of cytometry populations: drop those links in both directions
   dplyr::filter(!(grepl("Immune age", assay_lab1) & grepl("cytometry", assay_lab2)) &
-                  !(grepl("Immune age", assay_lab2) & grepl("cytometry", assay_lab2))) |> 
+                  !(grepl("Immune age", assay_lab2) & grepl("cytometry", assay_lab1))) |> 
   
   # remove ASVs
   dplyr::filter(!grepl("ASV", measure1) | !grepl("ASV", measure2))

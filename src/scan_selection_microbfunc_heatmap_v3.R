@@ -89,6 +89,9 @@ scan_selection_microbfunc_heatmap_v3 <- function(exp,
     dplyr::left_join(selection) %>%
     dplyr::mutate(x=label)
   
+  # display labels (input table spells "Vitamine")
+  tmp = tmp %>% dplyr::mutate(Synthesis = gsub("Vitamine", "Vitamin", Synthesis))
+  
   # order
   tmp = tmp %>% arrange(metabolite.class,Synthesis)
   tmp$metabolite.class = factor(tmp$metabolite.class, levels = unique(tmp$metabolite.class))
@@ -97,14 +100,14 @@ scan_selection_microbfunc_heatmap_v3 <- function(exp,
   # Annotation
   cols_class = c("#E69F00","#56B4E9","#009E73","#F0E442","#0072B2","#D55E00","#CC79A7","#FB28BE","#CF83E6","#92B4BA","#88DDD5")
   row_df = tmp %>%
-    select(label,Synthesis, metabolite.class) %>%
+    select(label,Synthesis, `Metabolite class` = metabolite.class) %>%
     column_to_rownames(var="label")
   row_ha = rowAnnotation(df = row_df,
                          col = list(Synthesis = 
                                       setNames(inferno(length(unique(tmp$Synthesis))),unique(tmp$Synthesis)),
-                                    metabolite.class = 
+                                    `Metabolite class` = 
                                       setNames(cols_class[1:length(unique(tmp$metabolite.class))],unique(tmp$metabolite.class))),
-                         show_annotation_name = c(Synthesis = FALSE,metabolite.class = FALSE))
+                         show_annotation_name = c(Synthesis = FALSE,`Metabolite class` = FALSE))
   
   ## Step 4: Column splits and labels ##---- 
   col_split = rep("time", 3)

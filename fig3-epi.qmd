@@ -1,5 +1,5 @@
 ---
-title: "Epigenetic data (F3, S7)"
+title: "Epigenetic data (Fig. 3, Supplementary Fig. S7)"
 format:
   html:
     toc: true
@@ -8,21 +8,21 @@ format:
     code-tools: true
 ---
 
-::: {.panel-tabset}
-
 # Figures
 
 ::: {.panel-tabset}
 
-## Main figure 3
+## Figure 3
 
-![](figures-png/figure3-epigenetic.png)
+![](figures-png/Figure-3-Epigenetic.png)
 
-## Supplementary Figure 7
+## Supplementary Figure S7
 
-![](figures-png/e5.png)
+![](figures-png/Figure-S7-Epigenetic.png)
 
 :::
+
+# Code
 
 ## Setup
 
@@ -71,6 +71,9 @@ source(here("src/paired_longitudinal_compliance.R"))
 
 # source(here("src/comparison_change_int.R"))
 source(here("src/longitudinal.R"))
+
+# anonymised participant ids for the source data files
+source(here::here("src/anonymise_ids.R"))
 ```
 
 ```{r loadlmm}
@@ -161,12 +164,9 @@ df_scaled_change_blood <- as.data.frame(longForm(get(load(path))[,,"Composite me
    filter_if(age_norm = T, type_norm = T)
 ```
 
+## Figure 3
 
-# Code
-
-## Main figure 3
-
-### a) PCA of epigenetic data
+### a) PCA of methylation data: PC–covariate associations
 
 To evaluate overall variability, we first load in the beta matrix. This step takes long so intermediate files are saved and plotted.
 
@@ -271,8 +271,10 @@ combineHeatmaps <- function(pcHeatmap_cervical, pcHeatmap_buccal, pcHeatmap_bloo
   groups <- rep(c("cervical", "buccal", "blood"), each = 10)
   map <- apply(map, 2, function(t) ifelse(t < 0.05, t, NA))
   
-  labs = c('interventionId', 'subjectId', 'visitId', 'time (linear)', 'compliance rate',
-           'menopausal status', 'age (at consent)', 'BMI (at consent)', 'smoking (ever)', 'current alcohol units/wk', 'dietary pattern', 'pregnancy (ever)', 'immune cell prop.','neutrophil prop.')
+  # row order = interventionId, subjectId, visitId, time, compliance (categorical), mpstatrs, age_at_consent,
+  # bmi_at_consent, smoking_ever, etohu_curr, diet, preg_ever, ic, hepidish_Neutro
+  labs = c('Intervention group', 'Participant', 'Visit', 'Time (linear)', 'Compliance group',
+           'Menopausal status', 'Age (at consent)', 'BMI (at consent)', 'Smoking (ever)', 'Current alcohol units/wk', 'Dietary pattern', 'Pregnancy (ever)', 'Immune cell prop.','Neutrophil prop.')
            
   p <- Heatmap(-log10(map),
         row_labels = labs,
@@ -321,24 +323,30 @@ draw(p)
 ```
 
 ```{r print.pca, eval = F}
-cairo_pdf(here("out/pdf/3a.pdf"),
+cairo_pdf(here("out/pdf/fig3/3a.pdf"),
           width = 7.5, height = 2.75)
 print(p)
 dev.off()
 ```
 
 ```{r sourcedata.3a}
-out |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/3a.txt')
+# -log10(P) as drawn in the heatmap (NA = P >= 0.05, white cell), one row per tissue x covariate x PC
+load(here("out/pc-heatmap-epi.Rdata"))
+m <- p@matrix
+colnames(m) <- paste(rep(c("cervical", "buccal", "blood"), each = 10), colnames(m), sep = "_")
 
+data.frame(covariate = p@row_names_param$labels, m, check.names = F) |>
+  tidyr::pivot_longer(-covariate, names_to = c("tissue", "PC"), names_sep = "_", values_to = "neg_log10_p") |>
+  dplyr::select(tissue, covariate, PC, neg_log10_p) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/3a.txt"))
 ```
 
-### b) ic changes across tissues
+### b) Immune cell proportion changes across tissues
 
 We explore whether there are changes in major immune cell proportions over time.
 
-```{r iccomp, fig.height = 4.55, fig.height = 3.25}
+```{r iccomp, fig.width = 4.55, fig.height = 3.25}
 load("out/wilcoxon-tests.Rdata")
 
 plot <- plot_tissue_comparison(dat_cerv = df_scaled_change_cerv,
@@ -347,28 +355,30 @@ plot <- plot_tissue_comparison(dat_cerv = df_scaled_change_cerv,
                        variable = 'ic',
                        variable_blood = 'hepidish_Neutro',
                        ylab = '∆ immune cell proportion*\nfrom baseline (scaled)',
+                       filter_high = F, # whole cohort; P values = overall paired Wilcoxon (FDR)
                        fdr = T)
 ```
 
 ```{r print.ic.changes, eval = F}
-cairo_pdf(here("out/pdf/3b.pdf"),
+cairo_pdf(here("out/pdf/fig3/3b.pdf"),
           width = 4.55, height = 3.25)
 print(plot)
 dev.off()
 ```
 
-```{r}
-out <- plot$data |> 
-  dplyr::select(sampletype, visitId, value, subjectId)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/3b.txt')
-
+```{r sourcedata.3b}
+plot$data |>
+  dplyr::select(sampletype, visitId, value, subjectId)  |>
+  dplyr::mutate(sampletype = factor(gsub("\n", " ", sampletype),
+                                    levels = c("cervical sample", "buccal sample", "blood sample")),
+                id = anon_ids(subjectId, "3b")) |>
+  dplyr::select(-subjectId) |>
+  dplyr::arrange(sampletype, id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/3b.txt"))
 ```
 
-### c) LME models (shared signatures)
+### c) LMM heatmap of methylation biomarkers across tissues
 
 We are interested in exploring changes in major biomarkers across different tissues.
 
@@ -430,8 +440,30 @@ clean_lmm <- function(d) {
     dplyr::mutate(x = gsub("Composite methylation scores: ", "", x))
 }
 
-time <- clean_lmm(out_lmm$`Minimal model`)
-comp <- clean_lmm(out_lmm$`Basic model with BMI`)
+# --- significance marks, as in the other LMM heatmaps --------------------------
+# stars: raw P < 0.05 that is also robust to permutation (permutation P < 0.05)
+# bold:  FDR < 0.05 within the full methylation layer of each tissue
+source(here("src/layerFDR.R"))
+source(here("src/getPermutationComparisonPval.R"))
+load(here("out/outPermMinimal.Rdata"))
+load(here("out/outPerm.Rdata"))
+
+meth_time <- out_lmm$`Minimal model` |> dplyr::filter(grepl("Composite", x))
+meth_comp <- out_lmm$`Basic model with BMI` |> dplyr::filter(grepl("Composite", x))
+
+fdr_time <- clean_lmm(layerFDR(meth_time))
+fdr_comp <- clean_lmm(layerFDR(meth_comp))
+
+time <- meth_time |>
+  dplyr::select(!contains(c("std.", "age_at_consent", "bmi_at_consent"))) |>
+  getPermutationComparisonPval(random = outPermMinimal, variables = meth_time$x) |>
+  dplyr::ungroup() |>
+  clean_lmm()
+comp <- meth_comp |>
+  dplyr::select(x, contains(":compliancehigh")) |>
+  getPermutationComparisonPval(random = outPerm, variables = meth_comp$x) |>
+  dplyr::ungroup() |>
+  clean_lmm()
 
 # --- plots -------------------------------------------------------------------
 tissues <- names(sheets)
@@ -443,7 +475,9 @@ plots <- purrr::map(tissues, function(tissue) {
     lmm_data_compliance = dplyr::left_join(keep, comp, by = "x"),
     relabel             = keep,
     relabel_assay       = TRUE,
-    colour_assays       = colour_assays
+    colour_assays       = colour_assays,
+    fdr_time            = fdr_time,
+    fdr_comp            = fdr_comp
   )
 })
 
@@ -456,74 +490,94 @@ p <- draw(plots$cervical$plot + plots$buccal$plot + plots$blood$plot)
 ```
 
 ```{r print.sharedheatmap, eval = F}
-cairo_pdf(here("out/pdf/3c_revised2.pdf"), width = 9.5, height = 4.75)
+# tissue header strips and the "LINE-1" row label were edited by hand in figures-ai/figure3-epigenetic.af
+cairo_pdf(here("out/pdf/fig3/3c.pdf"), width = 9.5, height = 4.75)
 print(p)
 dev.off()
 ```
 
-```{r sourcedata.shared.heatmap}
-plots$buccal$full_df |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/3c.buccal.txt')
+```{r sourcedata.3c}
+# one file per tissue, one row per feature x term x visit.
+# stars = unadjusted P < 0.05 that is robust to permutation (as drawn);
+# fdr_significant = FDR < 0.05 within the full methylation layer (star drawn bold)
+for (tis in tissues) {
+  feat <- plots[[tis]]$full_df[[1]]
+  est <- data.frame(feature = feat, plots[[tis]]$val, check.names = F) |>
+    tidyr::pivot_longer(-feature, names_to = "column", values_to = "estimate") |>
+    dplyr::mutate(column = sub("^estimate_", "", column))
+  pv <- data.frame(feature = feat, plots[[tis]]$pval, check.names = F) |>
+    tidyr::pivot_longer(-feature, names_to = "column", values_to = "p") |>
+    dplyr::mutate(column = sub("^p\\.value_", "", column))
 
-plots$cervical$full_df |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/3c.cervical.txt')
-
-plots$blood$full_df |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/3c.blood.txt')
+  est |>
+    dplyr::left_join(pv, by = c("feature", "column")) |>
+    dplyr::left_join(dplyr::distinct(make_keep(tis), feature = label, category = assay2), by = "feature") |>
+    dplyr::mutate(tissue = tis,
+                  term = ifelse(grepl("compliancehigh", column), "high compliance", "time"),
+                  visit = sub("^visitId(M[246]).*$", "\\1", column),
+                  stars = trimws(gsub("<b>|</b>", "", p)),
+                  fdr_significant = grepl("<b>", p)) |>
+    dplyr::select(feature, category, tissue, term, visit, estimate, stars, fdr_significant) |>
+    write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                file = here::here(paste0("srcdata/3c.", tis, ".txt")))
+}
 ```
 
 
-### d) WID-qtBC cervical
+### d) WID-qtBC (cervical)
 
 ```{r qt.cerv, eval = F}
 qt <- longitudinal(df_change_cerv,
              variable = 'index_mQTL_adj',
              p = 'p.format',
-             ylab = '<b>∆ WID-qtBC</b> (<b style="color:#bd647d">cervical</b>)<br>(adjusted for age and ic)', fdr = T) & theme(aspect.ratio = NULL)
+             ylab = '<b>∆ WID-qtBC</b> (<b style="color:#bd647d">cervical</b>)<br>(adjusted for age and<br>immune cell proportion)', fdr = T) & theme(aspect.ratio = NULL,
+                                                                                axis.title.y = ggtext::element_markdown(size = 10))
 ```
 
 ```{r printqtc.cerv, eval = F}
-cairo_pdf("out/pdf/3d.pdf", width = 2.5, height = 2.5)
+cairo_pdf(here("out/pdf/fig3/3d.pdf"), width = 2.5, height = 2.5)
 print(qt)
 dev.off()
 ```
 
-```{r sourcedata.qt}
+```{r sourcedata.3d}
 qt$data |>
-  dplyr::select(visitId, rowname, value, subjectId)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> 
+  dplyr::select(visitId, rowname, value, subjectId)  |>
+  dplyr::mutate(id = anon_ids(subjectId, "3d")) |>
+  dplyr::select(-subjectId) |>
+  dplyr::arrange(id, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/3d.txt')
+              file = here::here("srcdata/3d.txt"))
 ```
 
-### e) L1 Methylation (buccal)
+### e) Global methylation (LINE1) (buccal)
 
 ```{r line, eval = F}
 l1 <- longitudinal(df_change_buccal,
              variable = 'globalMethylation_line1_adj',
              p = 'p.format',
-             ylab = '<b>∆ Global L1 methylation</b> (<b style="color:#48a0af">buccal</b>)<br>(adjusted for age and ic)',
-             fdr = T) & theme(aspect.ratio = NULL)
+             ylab = '<b>∆ Global methylation (LINE1)</b><br>(<b style="color:#48a0af">buccal</b>; adjusted for age and<br>immune cell proportion)',
+             fdr = T) & theme(aspect.ratio = NULL,
+                              axis.title.y = ggtext::element_markdown(size = 10))
 ```
 
 ```{r print.line, eval = F}
-cairo_pdf("out/pdf/3e.pdf", width = 2.5, height = 2.5)
+cairo_pdf(here("out/pdf/fig3/3e.pdf"), width = 2.5, height = 2.5)
 print(l1)
 dev.off()
 ```
 
-```{r sourcedata.line1}
+```{r sourcedata.3e}
 l1$data |>
-  dplyr::select(visitId, rowname, value, subjectId)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> 
+  dplyr::select(visitId, rowname, value, subjectId)  |>
+  dplyr::mutate(id = anon_ids(subjectId, "3e")) |>
+  dplyr::select(-subjectId) |>
+  dplyr::arrange(id, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/3e.txt')
-
+              file = here::here("srcdata/3e.txt"))
 ```
 
-### f) AgeAccelGrim (blood)
+### f) AgeAccelGrim (V2) (blood)
 
 ```{r ageaccelgrimv2, eval = F}
 grimv2 <- longitudinal(df_change_blood,
@@ -535,23 +589,26 @@ grimv2 <- longitudinal(df_change_blood,
 
 ```{r print.ageaccelgrimv2, eval = F}
 grimv2 <- grimv2 & theme(aspect.ratio = NULL)
-cairo_pdf("out/pdf/3f.pdf", width = 2.5, height = 2.5)
+cairo_pdf(here("out/pdf/fig3/3f.pdf"), width = 2.5, height = 2.5)
 print(grimv2)
 dev.off()
 ```
 
-```{r sourcedata.grim}
+```{r sourcedata.3f}
 grimv2$data |>
-  dplyr::select(visitId, rowname, value, subjectId)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> 
+  dplyr::select(visitId, rowname, value, subjectId)  |>
+  dplyr::mutate(id = anon_ids(subjectId, "3f")) |>
+  dplyr::select(-subjectId) |>
+  dplyr::arrange(id, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/3f.txt')
+              file = here::here("srcdata/3f.txt"))
 ```
 
-## Supplementary Fig. 7
+## Supplementary Figure S7
 
-### a, b) Supplementary PC plot - cervical
+S7 is assembled entirely in code (chunk `printext` at the end); the panels are not written separately.
+
+### a, b) PCA of cervical samples (scree plot, PC1 vs PC2)
 
 ```{r suppl.pca.plots}
 load(here("out/pcs-epi.Rdata"))
@@ -571,7 +628,8 @@ ic_pc_cerv <- pc_cervical$dat |>
   geom_point(aes(colour = ic),
              size = sizeicdot,
              alpha = 0.6) +
-  scico::scale_colour_scico(palette = 'batlow') +
+  scico::scale_colour_scico(palette = 'batlow',
+                            name = 'Immune cell\nproportion') +
   # scale_colour_viridis_c(option = 'H') +
   ggnewscale::new_scale_color() +
   stat_ellipse(aes(colour = visitId)) +
@@ -598,44 +656,45 @@ scree_cerv <- as.data.frame(t(summ$importance)) |>
     geom_col(fill = cols[1]) +
   theme_bw() +
   theme(axis.text.x = element_text(angle = 90,hjust = 0)) +
-  labs(y = "Proportion of variance (%)",
+  scale_y_continuous(labels = scales::label_percent(accuracy = 1)) +
+  labs(y = "Proportion of variance",
        x = '')
 ```
 
-```{r sourcedata.pc.cerv}
-scree_cerv$data |>  
+```{r sourcedata.s7ab}
+scree_cerv$data |>
+  dplyr::select(pc, `Proportion of Variance`) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7a.txt')
+              file = here::here("srcdata/s7a.txt"))
 
-
-out <- ic_pc_cerv$data |> 
-  dplyr::select(PC1, PC2, visitId, ic, subjectId)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) 
-
-out |> 
+# PCA scatter: points are not linked, so no participant id is needed
+ic_pc_cerv$data |>
+  dplyr::select(PC1, PC2, visitId, ic)  |>
+  dplyr::arrange(visitId, PC1) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7b.txt')
+              file = here::here("srcdata/s7b.txt"))
 ```
 
-### c) IC changes in cervical samples, by compliance
+### c) Immune cell proportion changes in cervical samples, by compliance
 
 ```{r ic.cerv, eval = F}
 ext_ic <- paired_longitudinal_compliance(df_change_cerv,
                                'ic',
                                p = 'p.signif',
-                               ylab = '<b>∆ immune cell proportion (ic)</b><br>')
+                               ylab = '<b>∆ immune cell proportion</b><br>')
 ```
 
-```{r sourcedata.ic.compliance.cerv}
-ext_ic$data |> 
-  dplyr::select(subjectId, visitId, rowname, value, compliance)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |>   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7c.txt')
+```{r sourcedata.s7c}
+ext_ic$data |>
+  dplyr::select(subjectId, visitId, rowname, value, compliance)  |>
+  dplyr::mutate(id = anon_ids(subjectId, "s7c")) |>
+  dplyr::select(-subjectId) |>
+  dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/s7c.txt"))
 ```
 
-### d, e) Supplementary PC plot - buccal
+### d, e) PCA of buccal samples (scree plot, PC1 vs PC2)
 
 ```{r pc.buccal}
 load(here("out/pcs-epi.Rdata"))
@@ -655,7 +714,8 @@ ic_pc_buccal <- pc_buccal$dat |>
   geom_point(aes(colour = ic),
              size = sizeicdot,
              alpha = 0.6) +
-  scico::scale_colour_scico(palette = 'batlow') +
+  scico::scale_colour_scico(palette = 'batlow',
+                            name = 'Immune cell\nproportion') +
   # scale_colour_viridis_c(option = 'H') +
   ggnewscale::new_scale_color() +
   stat_ellipse(aes(colour = visitId)) +
@@ -682,66 +742,66 @@ scree_buccal <- as.data.frame(t(summ$importance)) |>
     geom_col(fill = cols[1]) +
   theme_bw() +
   theme(axis.text.x = element_text(angle = 90,hjust = 0)) +
-  labs(y = "Proportion of variance (%)",
+  scale_y_continuous(labels = scales::label_percent(accuracy = 1)) +
+  labs(y = "Proportion of variance",
        x = '')
 ```
 
-```{r sourcedata.pc.buccal}
-scree_buccal$data |>  
+```{r sourcedata.s7de}
+scree_buccal$data |>
+  dplyr::select(pc, `Proportion of Variance`) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7d.txt')
+              file = here::here("srcdata/s7d.txt"))
 
-
-out <- ic_pc_buccal$data |> 
-  dplyr::select(PC1, PC2, visitId, ic, subjectId)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) 
-
-out |> 
+ic_pc_buccal$data |>
+  dplyr::select(PC1, PC2, visitId, ic)  |>
+  dplyr::arrange(visitId, PC1) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7e.txt')
+              file = here::here("srcdata/s7e.txt"))
 ```
 
 
-### f) Buccal BC
+### f) WID-buccal-BC (buccal), by compliance
 
 ```{r}
 buccalbc <- paired_longitudinal_compliance(df_change_buccal,
                                variable = "WID_buccal_BC_adj",
-                               ylab = "<b>∆ WID-buccal-BC</b><br>(adjusted for age and ic)", 
+                               ylab = "<b>∆ WID-buccal-BC</b><br>(adjusted for age and<br>immune cell proportion)", 
                                p = 'p.signif')
 
 ```
 
-```{r sourcedata.buccalbc}
-buccalbc$data |> 
-  dplyr::select(subjectId, visitId, rowname, value, compliance)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |>  
+```{r sourcedata.s7f}
+buccalbc$data |>
+  dplyr::select(subjectId, visitId, rowname, value, compliance)  |>
+  dplyr::mutate(id = anon_ids(subjectId, "s7f")) |>
+  dplyr::select(-subjectId) |>
+  dplyr::arrange(id, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7f.txt')
+              file = here::here("srcdata/s7f.txt"))
 ```
 
-### g) WID-general age
+### g) WID-general-clock (buccal), by compliance
 
 ```{r}
 buccalage <- paired_longitudinal_compliance(df_change_buccal,
                                variable = "index_general_age_adj",
-                               ylab = "<b>∆ WID-general-clock</b><br>(adjusted for age and ic)", 
+                               ylab = "<b>∆ WID-general-clock</b><br>(adjusted for age and<br>immune cell proportion)", 
                                p = 'p.signif')
 
 ```
 
-```{r sourcedata.buccalage}
-buccalage$data |> 
-  dplyr::select(subjectId, visitId, rowname, value, compliance)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |>  
+```{r sourcedata.s7g}
+buccalage$data |>
+  dplyr::select(subjectId, visitId, rowname, value, compliance)  |>
+  dplyr::mutate(id = anon_ids(subjectId, "s7g")) |>
+  dplyr::select(-subjectId) |>
+  dplyr::arrange(id, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7g.txt')
+              file = here::here("srcdata/s7g.txt"))
 ```
 
-### h, i) Supplementary PC plot - blood
+### h, i) PCA of blood samples (scree plot, PC1 vs PC2)
 
 ```{r pc.blood}
 load(here("out/pcs-epi.Rdata"))
@@ -762,7 +822,7 @@ ic_pc_blood <- pc_blood$dat |>
              size = sizeicdot,
              alpha = 0.6) +
   scico::scale_colour_scico(palette = 'batlow',
-                            name = 'neutrophil\nproportion') +
+                            name = 'Neutrophil\nproportion') +
   # scale_colour_viridis_c(option = 'H') +
   ggnewscale::new_scale_color() +
   stat_ellipse(aes(colour = visitId)) +
@@ -789,28 +849,27 @@ scree_blood <- as.data.frame(t(summ$importance)) |>
     geom_col(fill = cols[1]) +
   theme_bw() +
   theme(axis.text.x = element_text(angle = 90,hjust = 0)) +
-  labs(y = "Proportion of variance (%)",
+  scale_y_continuous(labels = scales::label_percent(accuracy = 1)) +
+  labs(y = "Proportion of variance",
        x = '')
 ```
 
 
-```{r sourcedata.pc.blood}
-scree_blood$data |>  
+```{r sourcedata.s7hi}
+scree_blood$data |>
+  dplyr::select(pc, `Proportion of Variance`) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7h.txt')
+              file = here::here("srcdata/s7h.txt"))
 
-
-out <- ic_pc_blood$data |> 
-  dplyr::select(PC1, PC2, visitId, ic, subjectId)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) 
-
-out |> 
+# blood points are coloured by neutrophil proportion (hepidish_Neutro), not ic
+ic_pc_blood$data |>
+  dplyr::select(PC1, PC2, visitId, hepidish_Neutro)  |>
+  dplyr::arrange(visitId, PC1) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7i.txt')
+              file = here::here("srcdata/s7i.txt"))
 ```
 
-### j) AdaptAge
+### j) AdaptAge (blood), by compliance
 
 ```{r adapt, eval = F}
 adaptage <- paired_longitudinal_compliance(df_change_blood,
@@ -819,16 +878,17 @@ adaptage <- paired_longitudinal_compliance(df_change_blood,
                                p = 'p.signif')
 ```
 
-```{r sourcedata.adaptage}
-adaptage$data |> 
-  dplyr::select(subjectId, visitId, rowname, value, compliance)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |>  
+```{r sourcedata.s7j}
+adaptage$data |>
+  dplyr::select(subjectId, visitId, rowname, value, compliance)  |>
+  dplyr::mutate(id = anon_ids(subjectId, "s7j")) |>
+  dplyr::select(-subjectId) |>
+  dplyr::arrange(id, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7j.txt')
+              file = here::here("srcdata/s7j.txt"))
 ```
 
-### k) DunedinPACE
+### k) DunedinPACE (blood), by compliance
 
 ```{r}
 dunedinpace <- paired_longitudinal_compliance(df_change_blood,
@@ -838,23 +898,24 @@ dunedinpace <- paired_longitudinal_compliance(df_change_blood,
 
 ```
 
-```{r sourcedata.buccalage}
-dunedinpace$data |> 
-  dplyr::select(subjectId, visitId, rowname, value, compliance)  |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |>  
+```{r sourcedata.s7k}
+dunedinpace$data |>
+  dplyr::select(subjectId, visitId, rowname, value, compliance)  |>
+  dplyr::mutate(id = anon_ids(subjectId, "s7k")) |>
+  dplyr::select(-subjectId) |>
+  dplyr::arrange(id, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s7k.txt')
+              file = here::here("srcdata/s7k.txt"))
 ```
 
-### Assemble and print extended data figure
+### Assembly of Supplementary Figure S7
 
 
 ```{r printext, fig.width = 12, fig.height=11, eval = F}
 # add subtitles
-scree_cerv <- scree_cerv + labs(subtitle = 'cervical samples')
-scree_buccal <- scree_buccal + labs(subtitle = 'buccal samples')
-scree_blood <- scree_blood + labs(subtitle = 'blood samples')
+scree_cerv <- scree_cerv + labs(subtitle = 'Cervical samples')
+scree_buccal <- scree_buccal + labs(subtitle = 'Buccal samples')
+scree_blood <- scree_blood + labs(subtitle = 'Blood samples')
 
 design <- "
 AABBBCCC###
@@ -868,19 +929,16 @@ plot <- (scree_cerv + ic_pc_cerv + ext_ic +
   plot_annotation(tag_levels = 'a') &
   theme(aspect.ratio = NULL)
 
-cairo_pdf(here("figures-pdf/s7.pdf"),
+cairo_pdf(here("figures-pdf/Figure-S7-Epigenetic.pdf"),
           width = 16,
           height = 13)
 print(plot)
 dev.off()
 
-ggsave(filename = here("figures-png/figure-s7.png"),
+ggsave(filename = here("figures-png/Figure-S7-Epigenetic.png"),
        plot = plot,
        width = 16,
        height = 13,
        units = 'in')
 ```
-
-
-:::
 

@@ -1,5 +1,5 @@
 ---
-title: "corr ~ predicted IC content buccal samples at baseline"
+title: "Oral microbiome and buccal immune cell proportion at baseline"
 format:
   html:
     toc: true

@@ -1,5 +1,5 @@
 ---
-title: "Figure 6: MCT effect analysis"
+title: "MCT effect (Fig. 6)"
 format:
   html:
     toc: true
@@ -8,13 +8,15 @@ format:
     code-tools: true
 ---
 
-::: {.panel-tabset}
-
 # Figures
+
+::: {.panel-tabset}
 
 ## Figure 6
 
-![](figures-png/ketogenic.png)
+![](figures-png/Figure-6-MCT.png)
+
+:::
 
 # Code
 
@@ -49,14 +51,36 @@ suppressMessages(suppressWarnings({
 cols <- c("#1b69a1", "#48a0af", "#71b5a9", "#ec6669", "#f39668", "#bd647d", "#832c9b", "#5f70a8")
 
 
-here::i_am("mct-effect.qmd")
+here::i_am("fig6-mct-effect.qmd")
 ```
 
-## Overview: changed features
+```{r functions}
+# Source data helpers
+# heatmap_stars(ht): significance as drawn in the cells of a heatmap from the LMM heatmap helpers (read from the
+# cell_fun closure). stars: unadjusted P (permutation-robust) * < 0.05, ** < 0.01, *** < 0.001;
+# fdr_below_0.05: star drawn bold (FDR < 0.05 within the data layer)
+heatmap_stars <- function(ht) {
+  tmp <- environment(ht@matrix_param$cell_fun)$tmp
+  pcols <- grep("^p\\.value", colnames(tmp), value = TRUE)
+  stars <- as.data.frame(lapply(tmp[pcols], function(v) gsub("<b>|</b>", "", v)), check.names = FALSE)
+  colnames(stars) <- sub("^p\\.value", "stars", pcols)
+  fdr <- as.data.frame(lapply(tmp[pcols], function(v) grepl("<b>", v, fixed = TRUE)), check.names = FALSE)
+  colnames(fdr) <- sub("^p\\.value", "fdr_below_0.05", pcols)
+  list(tmp = tmp, stars = stars, fdr = fdr)
+}
+# plotted_p(p): the P values drawn on a ggplot by stat_pvalue_manual (comparison_plots)
+plotted_p <- function(p) Filter(function(l) is.data.frame(l$data) && "p_value" %in% names(l$data), p$layers)[[1]]$data
+```
+
+## Figure 6
+
+Figure 6 is assembled in the Affinity master `figures-ai/figure6-ketogenic.af` from the panel PDFs in `out/pdf/fig6/`.
+
+### a) Proportion of features modulated by time, compliance and MCT
 
 Here we initially create a barchart of features that are modulated by time, compliance, and then MCT.
 
-### FDR corrected (not used for this plot)
+#### FDR corrected (not used for this plot; the chunk also prepares `vars`, used below)
 
 ```{r fdr}
 load("out/out_lmm_factor.Rdata")
@@ -164,9 +188,14 @@ data_count <- data |>
   dplyr::ungroup()
 
 plot_data <- data_count |>
-  dplyr::mutate(group = case_when(group == 'stool microbiome asv clr' ~ 'stool microbiome asv',
-                                  group == 'saliva microbiome asv clr' ~ 'saliva microbiome asv',
-                                  TRUE ~ group)) |> 
+  dplyr::mutate(group = case_when(group == 'stool microbiome asv clr' ~ 'gut microbiome asv',
+                                  group == 'saliva microbiome asv clr' ~ 'oral microbiome asv',
+                                  # display labels (2026-11-15): gut/oral microbiome
+                                  group == 'stool microbiome asv' ~ 'gut microbiome asv',
+                                  group == 'saliva microbiome asv' ~ 'oral microbiome asv',
+                                  group == 'stool microbiome family' ~ 'gut microbiome family',
+                                  group == 'saliva microbiome family' ~ 'oral microbiome family',
+                                  TRUE ~ group)) |>
   dplyr::group_by(visitId, group, sig) |> 
   dplyr::count() |> 
   dplyr::ungroup() |> 
@@ -174,18 +203,31 @@ plot_data <- data_count |>
   dplyr::mutate(total = sum(n),
                 fraq = (n / total)*100) |> 
   dplyr::ungroup()|> 
-  dplyr::mutate(group = paste0(group, " (n=", total, ")"),
-                group = factor(group, levels = rev(c("clinical (n=65)",
-                                                 "cervical methylation (n=17)",
-                                                 "buccal methylation (n=13)",
-                                                 "blood methylation (n=18)",
-                                                 "immune (n=78)",
-                                                 "saliva metabolome (n=49)", 
-                                                 "urine metabolome (n=36)",
-                                                 "saliva microbiome family (n=51)",
-                                                 "saliva microbiome asv (n=553)",
-                                                 "stool microbiome family (n=76)",
-                                                 "stool microbiome asv (n=1344)"))),
+  dplyr::mutate(group = dplyr::recode(group,
+                                      # Display labels (atlas terminology + sentence case)
+                                      "clinical" = "Clinical features",
+                                      "blood methylation" = "Blood methylation biomarkers",
+                                      "buccal methylation" = "Buccal methylation biomarkers",
+                                      "cervical methylation" = "Cervical methylation biomarkers",
+                                      "immune" = "Immune cells",
+                                      "saliva metabolome" = "Saliva metabolome",
+                                      "urine metabolome" = "Urine metabolome",
+                                      "oral microbiome asv" = "Oral microbiome: ASVs",
+                                      "oral microbiome family" = "Oral microbiome: families",
+                                      "gut microbiome asv" = "Gut microbiome: ASVs",
+                                      "gut microbiome family" = "Gut microbiome: families"),
+                group = paste0(group, " (n=", total, ")"),
+                group = factor(group, levels = rev(c("Clinical features (n=65)",
+                                                 "Cervical methylation biomarkers (n=17)",
+                                                 "Buccal methylation biomarkers (n=13)",
+                                                 "Blood methylation biomarkers (n=18)",
+                                                 "Immune cells (n=78)",
+                                                 "Saliva metabolome (n=49)", 
+                                                 "Urine metabolome (n=36)",
+                                                 "Oral microbiome: families (n=51)",
+                                                 "Oral microbiome: ASVs (n=553)",
+                                                 "Gut microbiome: families (n=76)",
+                                                 "Gut microbiome: ASVs (n=1344)"))),
                 )
   
 
@@ -205,7 +247,7 @@ plot_data |>
 
 ```
 
-### Permuted
+#### Permutation-filtered (shown in the figure)
 
 ```{r perm}
 load("out/out_lmm_factor.Rdata")
@@ -335,12 +377,12 @@ data <- time_perm_sig |>
     "Immune age: general" = "immune",
     
     # "Saliva microbiome: ASVs" = "saliva microbiome asv",
-    "Saliva microbiome: ASVs_clr" = "saliva microbiome asv",
-    "Saliva microbiome: families" = "saliva microbiome family",
+    "Saliva microbiome: ASVs_clr" = "oral microbiome asv",
+    "Saliva microbiome: families" = "oral microbiome family",
     
     # "Stool microbiome: ASVs" = "stool microbiome asv",
-    "Stool microbiome: ASVs_clr" = "stool microbiome asv",
-    "Stool microbiome: families" = "stool microbiome family",
+    "Stool microbiome: ASVs_clr" = "gut microbiome asv",
+    "Stool microbiome: families" = "gut microbiome family",
     # "Stool microbiome: families: clr" = "stool microbiome family",
     
     "Saliva nuclear magnetic resonance: normalized" = "saliva metabolome",
@@ -372,18 +414,31 @@ plot_data <- data_count |>
   dplyr::mutate(total = sum(n),
                 fraq = (n / total)*100) |> 
   dplyr::ungroup() |> 
-  dplyr::mutate(group = paste0(group, " (n=", total, ")"),
-                group = factor(group, levels = rev(c("clinical (n=65)",
-                                                 "cervical methylation (n=17)",
-                                                 "buccal methylation (n=13)",
-                                                 "blood methylation (n=18)",
-                                                 "immune (n=78)",
-                                                 "saliva metabolome (n=49)", 
-                                                 "urine metabolome (n=36)",
-                                                 "saliva microbiome family (n=51)",
-                                                 "saliva microbiome asv (n=553)",
-                                                 "stool microbiome family (n=76)",
-                                                 "stool microbiome asv (n=1344)")))
+  dplyr::mutate(group = dplyr::recode(group,
+                                      # Display labels (atlas terminology + sentence case)
+                                      "clinical" = "Clinical features",
+                                      "blood methylation" = "Blood methylation biomarkers",
+                                      "buccal methylation" = "Buccal methylation biomarkers",
+                                      "cervical methylation" = "Cervical methylation biomarkers",
+                                      "immune" = "Immune cells",
+                                      "saliva metabolome" = "Saliva metabolome",
+                                      "urine metabolome" = "Urine metabolome",
+                                      "oral microbiome asv" = "Oral microbiome: ASVs",
+                                      "oral microbiome family" = "Oral microbiome: families",
+                                      "gut microbiome asv" = "Gut microbiome: ASVs",
+                                      "gut microbiome family" = "Gut microbiome: families"),
+                group = paste0(group, " (n=", total, ")"),
+                group = factor(group, levels = rev(c("Clinical features (n=65)",
+                                                 "Cervical methylation biomarkers (n=17)",
+                                                 "Buccal methylation biomarkers (n=13)",
+                                                 "Blood methylation biomarkers (n=18)",
+                                                 "Immune cells (n=78)",
+                                                 "Saliva metabolome (n=49)", 
+                                                 "Urine metabolome (n=36)",
+                                                 "Oral microbiome: families (n=51)",
+                                                 "Oral microbiome: ASVs (n=553)",
+                                                 "Gut microbiome: families (n=76)",
+                                                 "Gut microbiome: ASVs (n=1344)")))
                 )
   
 
@@ -403,67 +458,24 @@ a <- plot_data |>
   coord_cartesian(expand = F)
 ```
 
-```{r plot.perm, eval = F}
-ggsave(plot = a, filename = 'out/pdf/ketogenic-a.pdf',
+```{r fig6a, eval = F}
+ggsave(plot = a, filename = here::here('out/pdf/fig6/6a.pdf'),
        width = 13, height = 3.5, dpi = 600)
 
-pdf('out/pdf/ketogenic-a.pdf', width = 13,
+pdf(here::here('out/pdf/fig6/6a.pdf'), width = 13,
     height = 3.5)
 print(a)
 dev.off()
 ```
 
-```{r sourcedata.mct.a}
+```{r sourcedata.6a}
+# number (n) and percentage (fraq) of features per data layer, visit and permutation testing result
 a$data |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/6a.txt')
+                   file = here::here('srcdata/6a.txt'))
 
 ```
 
-quick enichment check:
-
-```{r}
-library(MetaboAnalystR)
-
-sig_int <- int_perm |> 
-  dplyr::filter(grepl("Urine nuclear", x)) |> 
-  dplyr::filter(if_any(contains("p.value_visitId"), ~ . < 0.05)) |> 
-  dplyr::mutate(met = gsub("Urine nuclear magnetic resonance: normalized_", "", x)) |> 
-  dplyr::mutate(met = case_when(met == 't.Methylhistidine' ~ '1-Methylhistidine',
-                                met == 'X2.Furoylglycine' ~ '2-Furoylglycine',
-                                met == 'X4.Hydroxyphenylacetate' ~ "4-Hydroxyphenyl acetate",
-                                TRUE ~ met)) |> 
-  dplyr::pull(met)
-
-# Create mSetObj
-mSet<-InitDataObjects("list", "msetora", FALSE, 150)
-
-#Set up mSetObj with the list of compounds
-mSet<-Setup.MapData(mSet, sig_int)
-
-# Cross reference list of compounds against libraries (hmdb, pubchem, chebi, kegg, metlin)
-mSet<-CrossReferencing(mSet, "name");
-
-# Create the mapping results table
-mSet<-CreateMappingResultTable(mSet)
-
-mSet<-SetMetabolomeFilter(mSet, F);
-
-# Select metabolite set library, refer to smpdb
-mSet_smpdb <-SetCurrentMsetLib(mSet, "smpdb_pathway", 0);
-
-# Calculate hypergeometric score, results table generated in your working directory
-mSet_smpdb<-CalculateHyperScore(mSet_smpdb)
-
-
-p <- as.data.frame(mSet_smpdb$analSet$ora.mat) |> 
-  dplyr::filter(`Raw p` < 0.05) |> 
-  dplyr::mutate(enrichment.ratio = hits/expected) |> 
-  dplyr::arrange(enrichment.ratio) |> 
-  tibble::rownames_to_column('path') |> 
-  dplyr::mutate(path = factor(path)) # none significant
-```
-
-### not permuted (sanity check)
+#### Not permuted (sanity check; not in the figure; kept here because it reuses `vars` from the `fdr` chunk)
 
 ```{r sanity.check}
 load("out/out_lmm_factor.Rdata")
@@ -585,12 +597,12 @@ data <- time_perm_sig |>
     "Immune age: general" = "immune",
     
     # "Saliva microbiome: ASVs" = "saliva microbiome asv",
-    "Saliva microbiome: ASVs_clr" = "saliva microbiome asv",
-    "Saliva microbiome: families" = "saliva microbiome family",
+    "Saliva microbiome: ASVs_clr" = "oral microbiome asv",
+    "Saliva microbiome: families" = "oral microbiome family",
     
     # "Stool microbiome: ASVs" = "stool microbiome asv",
-    "Stool microbiome: ASVs_clr" = "stool microbiome asv",
-    "Stool microbiome: families" = "stool microbiome family",
+    "Stool microbiome: ASVs_clr" = "gut microbiome asv",
+    "Stool microbiome: families" = "gut microbiome family",
     # "Stool microbiome: families: clr" = "stool microbiome family",
     
     "Saliva nuclear magnetic resonance: normalized" = "saliva metabolome",
@@ -622,18 +634,31 @@ plot_data <- data_count |>
   dplyr::mutate(total = sum(n),
                 fraq = (n / total)*100) |> 
   dplyr::ungroup() |> 
-  dplyr::mutate(group = paste0(group, " (n=", total, ")"),
-                group = factor(group, levels = rev(c("clinical (n=65)",
-                                                 "cervical methylation (n=17)",
-                                                 "buccal methylation (n=13)",
-                                                 "blood methylation (n=18)",
-                                                 "immune (n=78)",
-                                                 "saliva metabolome (n=49)", 
-                                                 "urine metabolome (n=36)",
-                                                 "saliva microbiome family (n=51)",
-                                                 "saliva microbiome asv (n=553)",
-                                                 "stool microbiome family (n=76)",
-                                                 "stool microbiome asv (n=1344)")))
+  dplyr::mutate(group = dplyr::recode(group,
+                                      # Display labels (atlas terminology + sentence case)
+                                      "clinical" = "Clinical features",
+                                      "blood methylation" = "Blood methylation biomarkers",
+                                      "buccal methylation" = "Buccal methylation biomarkers",
+                                      "cervical methylation" = "Cervical methylation biomarkers",
+                                      "immune" = "Immune cells",
+                                      "saliva metabolome" = "Saliva metabolome",
+                                      "urine metabolome" = "Urine metabolome",
+                                      "oral microbiome asv" = "Oral microbiome: ASVs",
+                                      "oral microbiome family" = "Oral microbiome: families",
+                                      "gut microbiome asv" = "Gut microbiome: ASVs",
+                                      "gut microbiome family" = "Gut microbiome: families"),
+                group = paste0(group, " (n=", total, ")"),
+                group = factor(group, levels = rev(c("Clinical features (n=65)",
+                                                 "Cervical methylation biomarkers (n=17)",
+                                                 "Buccal methylation biomarkers (n=13)",
+                                                 "Blood methylation biomarkers (n=18)",
+                                                 "Immune cells (n=78)",
+                                                 "Saliva metabolome (n=49)", 
+                                                 "Urine metabolome (n=36)",
+                                                 "Oral microbiome: families (n=51)",
+                                                 "Oral microbiome: ASVs (n=553)",
+                                                 "Gut microbiome: families (n=76)",
+                                                 "Gut microbiome: ASVs (n=1344)")))
                 )
   
 
@@ -654,7 +679,7 @@ b <- plot_data |>
 ```
 
 
-## Heatmap of affected changes
+### b) Heatmap of features modulated by MCT
 
 * urine metabolome TSS transformed (saliva excluded, models do not fit well)
 * stool/saliva microbiomes ASVs CLR transformed
@@ -689,20 +714,20 @@ vars <- vars[match(int_df$x, vars$x2),] |>
   dplyr::mutate(assay2 = case_when(assay2 %in% c('Blood test') | assay == 'Blood haemogram' ~ "Routine bloods",
                                    assay2 %in% c("Functional exercise capacity",
                                                  "Body weight and composition") | assay %in% c("Body composition", "Functional sports exam") ~ "Functional clinical features",
-                                   grepl("Flow cytometry", assay) ~ "Immune",
-                                   grepl("cervical", assay) ~ "Cervical methylation",
-                                   grepl("buccal", assay) ~ "Buccal methylation",
-                                   grepl("blood", assay) & grepl("methylation", assay) ~ "Blood methylation",
-                                   grepl("ASV", assay) & grepl("Saliva", assay) ~ "Saliva microbiome (ASV)",
-                                   grepl("families", assay) & grepl("Saliva", assay) ~ "Saliva microbiome (family)",
-                                   grepl("ASV", assay) & grepl("Stool", assay) ~ "Stool microbiome (ASV)",
-                                   grepl("families", assay) & grepl("Stool", assay) ~ "Stool microbiome (family)",
+                                   grepl("Flow cytometry", assay) ~ "Immune cells",
+                                   grepl("cervical", assay) ~ "Cervical methylation biomarkers",
+                                   grepl("buccal", assay) ~ "Buccal methylation biomarkers",
+                                   grepl("blood", assay) & grepl("methylation", assay) ~ "Blood methylation biomarkers",
+                                   grepl("ASV", assay) & grepl("Saliva", assay) ~ "Oral microbiome: ASVs",
+                                   grepl("families", assay) & grepl("Saliva", assay) ~ "Oral microbiome: families",
+                                   grepl("ASV", assay) & grepl("Stool", assay) ~ "Gut microbiome: ASVs",
+                                   grepl("families", assay) & grepl("Stool", assay) ~ "Gut microbiome: families",
                                    grepl("magnetic", assay) & grepl("Urine", assay) ~ "Urine metabolome",
                                    TRUE ~ NA
                                    ))
 
 # fix labels saliva ASVs
-ASVtable_saliva <- readRDS("~/Dropbox/tg-data-prep/prep-scripts/11-preprocessed/2-microbiome/6-study-arm-subsets/if1/0-output/ASVtable_saliva_IK.Rds")
+ASVtable_saliva <- readRDS("~/Dropbox-EUTOPSTeam/Chiara Herzog/tg-data-prep/prep-scripts/11-preprocessed/2-microbiome/6-study-arm-subsets/if1/0-output/ASVtable_saliva_IK.Rds")
 dat_relab <- ASVtable_saliva %>%
   mutate(relabel = paste0(Family,";",OTU)) %>%
   select(OTU,relabel)%>%
@@ -711,7 +736,7 @@ vars <- dplyr::left_join(vars,dat_relab) %>%
   dplyr::mutate(label = case_when(!is.na(relabel) ~ relabel, TRUE ~ label)) %>%
   dplyr::select(-relabel)
 
-ASVtable_stool <- readRDS("~/Dropbox/tg-data-prep/prep-scripts/11-preprocessed/2-microbiome/6-study-arm-subsets/if1/0-output/ASVtable_stool_IK.Rds")
+ASVtable_stool <- readRDS("~/Dropbox-EUTOPSTeam/Chiara Herzog/tg-data-prep/prep-scripts/11-preprocessed/2-microbiome/6-study-arm-subsets/if1/0-output/ASVtable_stool_IK.Rds")
 dat_relab <- ASVtable_stool %>%
   mutate(relabel = paste0(Family,";",OTU)) %>%
   select(OTU,relabel)%>%
@@ -728,14 +753,14 @@ vals <- grDevices::colorRampPalette(cols[c(1,2,3,5,4,6,7)])(12)
 
 xcol = list(assay = c("Routine bloods" = vals[1],
                       "Functional clinical features" = vals[2],
-                     "Blood methylation" = vals[3],
-                     "Buccal methylation" = vals[4],
-                     "Cervical methylation" = vals[5],
-                     "Immune" = vals[6],
-                     "Saliva microbiome (ASV)" = vals[7],
-                     "Saliva microbiome (family)" = vals[8],
-                     "Stool microbiome (ASV)" =vals[10],
-                     "Stool microbiome (family)" = vals[11],
+                     "Blood methylation biomarkers" = vals[3],
+                     "Buccal methylation biomarkers" = vals[4],
+                     "Cervical methylation biomarkers" = vals[5],
+                     "Immune cells" = vals[6],
+                     "Oral microbiome: ASVs" = vals[7],
+                     "Oral microbiome: families" = vals[8],
+                     "Gut microbiome: ASVs" =vals[10],
+                     "Gut microbiome: families" = vals[11],
                      "Urine metabolome" = vals[12]))
 
 plot <- plot_lmm_heatmap_IvK_v2(lmm_data_int = int_df,
@@ -749,25 +774,26 @@ plot <- plot_lmm_heatmap_IvK_v2(lmm_data_int = int_df,
 # plot
 ```
 
-```{r, eval = F}
-cairo_pdf("out/pdf/ketogenic-heatmap.pdf", width = 5.5, height = 6)
+```{r fig6b, eval = F}
+cairo_pdf(here::here("out/pdf/fig6/6b.pdf"), width = 6, height = 6)
 draw(plot)
 dev.off()
 ```
 
-```{r sourcedata.heatmap}
-data.frame(variable = plot@row_names_param$labels,
-              plot@matrix) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/6b.txt')
+```{r sourcedata.6b}
+# estimates (I vs K interaction), stars and bold (FDR < 0.05) as drawn, with the data layer of each row
+# (row labels: bold = FDR < 0.05 at M6, italic = permutation-robust star at M6)
+s <- heatmap_stars(plot)
+data.frame(assay = s$tmp$assay, feature = s$tmp$x, s$tmp[grep("^estimate", colnames(s$tmp))], s$stars, s$fdr,
+           check.names = FALSE, row.names = NULL) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/6b.txt'))
 
 ```
 
+### c) Global island methylation (cervical samples)
 
-## Examples 
-
-* all p-values Wilcoxon test FDR corrected
-
-### global island methylation
+Panels c–h: change from M0 in high-compliance participants with all four visits, I vs K at each visit; all p-values Wilcoxon test FDR corrected (within data layer, `out/wilcoxon-tests.Rdata`). The combined PDF of c–h is written at the end of this section.
 
 ```{r}
 source("src/comparison_plots.R")
@@ -783,15 +809,18 @@ p1 <- comparison_plots(df_change_cerv, 'globalMethylation_island_adj', nn = 4, y
   coord_cartesian(ylim = c(-0.015,0.025))
 ```
 
-```{r sourcedata.globalmethylation}
-p1$data |> 
-  dplyr::select(rowname, value, visitId, interventionId) |>
+```{r sourcedata.6c}
+# values drawn (no participant ids: unpaired I vs K comparison) and the FDR-adjusted P drawn for each visit
+p1$data |>
+  dplyr::select(rowname, interventionId, visitId, value) |>
+  dplyr::left_join(dplyr::select(plotted_p(p1), visitId, P_FDR_I_vs_K = p_value), by = "visitId") |>
+  dplyr::arrange(visitId, interventionId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/6c.txt')
+                   file = here::here('srcdata/6c.txt'))
 
 ```
 
-### Threonine
+### d) Threonine (urine metabolome)
 
 ```{r}
 df <- as.data.frame(longForm(get(load(path))["Threonine",,],
@@ -804,15 +833,17 @@ p2 <- comparison_plots(df, 'Threonine', nn = 4, ylab = '<b>∆ Threonine</b><br>
 ```
 
 
-```{r sourcedata.methylhist}
-p2$data |> 
-  dplyr::select(rowname, value, visitId, interventionId) |>
+```{r sourcedata.6d}
+p2$data |>
+  dplyr::select(rowname, interventionId, visitId, value) |>
+  dplyr::left_join(dplyr::select(plotted_p(p2), visitId, P_FDR_I_vs_K = p_value), by = "visitId") |>
+  dplyr::arrange(visitId, interventionId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/6d.txt')
+                   file = here::here('srcdata/6d.txt'))
 
 ```
 
-### Selenomonadaceae; ASV_eqj_31u_d9k (saliva)
+### e) Selenomonadaceae; ASV_eqj_31u_d9k (oral microbiome)
 
 * lmm estimates from CLR transformed data, here change in relative abundance shown
 
@@ -823,21 +854,23 @@ df <- as.data.frame(longForm(get(load(path))["ASV_eqj_31u_d9k",,],
   dplyr::filter(!grepl("clr", assay) & grepl("Saliva microbiome", assay)) |> 
    filter_if(age_norm = T, type_norm = T)
 
-p3 <- comparison_plots(df, 'ASV_eqj_31u_d9k', nn = 4, ylab = '<b>∆ Selenomonadaceae;<br> Centipeda sp.;<br> ASV_eqj_31u_d9k</b><br>(saliva microbiome)', fdr = T) +
+p3 <- comparison_plots(df, 'ASV_eqj_31u_d9k', nn = 4, ylab = '<b>∆ Selenomonadaceae;<br> Centipeda sp.;<br> ASV_eqj_31u_d9k</b><br>(oral microbiome)', fdr = T) +
   coord_cartesian(ylim = c(-0.002,0.006))
 
 ```
 
 
-```{r sourcedata.seleno}
-p3$data |> 
-  dplyr::select(rowname, value, visitId, interventionId) |>
+```{r sourcedata.6e}
+p3$data |>
+  dplyr::select(rowname, interventionId, visitId, value) |>
+  dplyr::left_join(dplyr::select(plotted_p(p3), visitId, P_FDR_I_vs_K = p_value), by = "visitId") |>
+  dplyr::arrange(visitId, interventionId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/6e.txt')
+                   file = here::here('srcdata/6e.txt'))
 
 ```
 
-### Veillonellaceae (saliva)
+### f) Veillonellaceae (oral microbiome)
 
 ```{r}
 df <- as.data.frame(longForm(get(load(path))["Veillonellaceae",,],
@@ -846,21 +879,23 @@ df <- as.data.frame(longForm(get(load(path))["Veillonellaceae",,],
   dplyr::filter(!grepl("clr", assay) & grepl("Saliva microbiome", assay)) |> 
    filter_if(age_norm = T, type_norm = T)
 
-p4 <- comparison_plots(df, 'Veillonellaceae', nn = 4, ylab = '<b>∆ Veillonellaceae</b><br>(saliva microbiome)', fdr = T)  +
+p4 <- comparison_plots(df, 'Veillonellaceae', nn = 4, ylab = '<b>∆ Veillonellaceae</b><br>(oral microbiome)', fdr = T)  +
   coord_cartesian(ylim = c(-0.08,0.08))
 
 ```
 
 
-```{r sourcedata.veillo}
-p4$data |> 
-  dplyr::select(rowname, value, visitId, interventionId) |>
+```{r sourcedata.6f}
+p4$data |>
+  dplyr::select(rowname, interventionId, visitId, value) |>
+  dplyr::left_join(dplyr::select(plotted_p(p4), visitId, P_FDR_I_vs_K = p_value), by = "visitId") |>
+  dplyr::arrange(visitId, interventionId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/6f.txt')
+                   file = here::here('srcdata/6f.txt'))
 
 ```
 
-### Rikenellaceae; ASV_3v4_bkj (stool)
+### g) Rikenellaceae; ASV_3v4_bkj (gut microbiome)
 
 * lmm estimates from CLR transformed data, here change in relative abundance shown
 
@@ -871,21 +906,23 @@ df <- as.data.frame(longForm(get(load(path))["ASV_3v4_bkj",,],
   dplyr::filter(!grepl("clr", assay) & grepl("Stool microbiome", assay)) |> 
    filter_if(age_norm = T, type_norm = T)
 
-p5 <- comparison_plots(df, 'ASV_3v4_bkj', nn = 4, ylab = '<b>∆ Rikenellaceae;<br>Alistipes senegalensis/timonensis;<br>ASV_3v4_bkj</b><br>(stool microbiome)', fdr = T)  +
+p5 <- comparison_plots(df, 'ASV_3v4_bkj', nn = 4, ylab = '<b>∆ Rikenellaceae;<br>Alistipes senegalensis/timonensis;<br>ASV_3v4_bkj</b><br>(gut microbiome)', fdr = T)  +
   coord_cartesian(ylim = c(-0.008,0.015))
 
 ```
 
 
-```{r sourcedata.riken}
-p5$data |> 
-  dplyr::select(rowname, value, visitId, interventionId) |>
+```{r sourcedata.6g}
+p5$data |>
+  dplyr::select(rowname, interventionId, visitId, value) |>
+  dplyr::left_join(dplyr::select(plotted_p(p5), visitId, P_FDR_I_vs_K = p_value), by = "visitId") |>
+  dplyr::arrange(visitId, interventionId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/6g.txt')
+                   file = here::here('srcdata/6g.txt'))
 
 ```
 
-### UCG-10 (stool)
+### h) UCG-010 (gut microbiome)
 
 ```{r}
 df <- as.data.frame(longForm(get(load(path))["UCG-010",,],
@@ -894,29 +931,78 @@ df <- as.data.frame(longForm(get(load(path))["UCG-010",,],
   dplyr::filter(!grepl("clr", assay)) |> 
    filter_if(age_norm = T, type_norm = T)
 
-p6 <- comparison_plots(df, 'UCG-010', nn = 4, ylab = '<b>∆ UCG-010</b><br>(stool microbiome)', fdr = T)  +
+p6 <- comparison_plots(df, 'UCG-010', nn = 4, ylab = '<b>∆ UCG-010</b><br>(gut microbiome)', fdr = T)  +
   coord_cartesian(ylim = c(-0.02,0.025))
 ```
 
 
-```{r sourcedata.ucg10}
-p6$data |> 
-  dplyr::select(rowname, value, visitId, interventionId) |>
+```{r sourcedata.6h}
+p6$data |>
+  dplyr::select(rowname, interventionId, visitId, value) |>
+  dplyr::left_join(dplyr::select(plotted_p(p6), visitId, P_FDR_I_vs_K = p_value), by = "visitId") |>
+  dplyr::arrange(visitId, interventionId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/6h.txt')
+                   file = here::here('srcdata/6h.txt'))
 
 ```
 
-```{r}
+### c–h) Combined panel PDF
+
+```{r fig6c-h}
 p <- p1 + p2 + p3 + p4 + p5 + p6 + plot_layout(design = c("ab
                                                           cd
                                                           ef"))
 
-cairo_pdf('out/pdf/ketogenic-ch.pdf', width = 8, height = 7.5)
+cairo_pdf(here::here('out/pdf/fig6/6c-h.pdf'), width = 8, height = 7.5)
 print(p)
 dev.off()
 
 ```
 
+# Other analyses (not in the figures)
 
-:::
+## Quick enrichment check of the urine metabolites modulated by MCT
+
+Uses `int_perm` from the `perm` chunk (panel a). None significant.
+
+```{r}
+library(MetaboAnalystR)
+
+sig_int <- int_perm |>
+  dplyr::filter(grepl("Urine nuclear", x)) |>
+  dplyr::filter(if_any(contains("p.value_visitId"), ~ . < 0.05)) |>
+  dplyr::mutate(met = gsub("Urine nuclear magnetic resonance: normalized_", "", x)) |>
+  dplyr::mutate(met = case_when(met == 't.Methylhistidine' ~ '1-Methylhistidine',
+                                met == 'X2.Furoylglycine' ~ '2-Furoylglycine',
+                                met == 'X4.Hydroxyphenylacetate' ~ "4-Hydroxyphenyl acetate",
+                                TRUE ~ met)) |>
+  dplyr::pull(met)
+
+# Create mSetObj
+mSet<-InitDataObjects("list", "msetora", FALSE, 150)
+
+#Set up mSetObj with the list of compounds
+mSet<-Setup.MapData(mSet, sig_int)
+
+# Cross reference list of compounds against libraries (hmdb, pubchem, chebi, kegg, metlin)
+mSet<-CrossReferencing(mSet, "name");
+
+# Create the mapping results table
+mSet<-CreateMappingResultTable(mSet)
+
+mSet<-SetMetabolomeFilter(mSet, F);
+
+# Select metabolite set library, refer to smpdb
+mSet_smpdb <-SetCurrentMsetLib(mSet, "smpdb_pathway", 0);
+
+# Calculate hypergeometric score, results table generated in your working directory
+mSet_smpdb<-CalculateHyperScore(mSet_smpdb)
+
+
+p <- as.data.frame(mSet_smpdb$analSet$ora.mat) |>
+  dplyr::filter(`Raw p` < 0.05) |>
+  dplyr::mutate(enrichment.ratio = hits/expected) |>
+  dplyr::arrange(enrichment.ratio) |>
+  tibble::rownames_to_column('path') |>
+  dplyr::mutate(path = factor(path)) # none significant
+```

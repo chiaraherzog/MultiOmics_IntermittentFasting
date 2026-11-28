@@ -55,7 +55,7 @@ FDRcorr <- function(df, append = T) {
     
     "Saliva nuclear magnetic resonance: normalized" = "saliva metabolome",
     "Urine nuclear magnetic resonance: normalized" = "urine metabolome",
-    "Saliva nuclear magnetic resonance: clr" = "urine metabolome clr",
+    "Saliva nuclear magnetic resonance: clr" = "saliva metabolome clr",
     "Urine nuclear magnetic resonance: clr" = "urine metabolome clr"
   )
   

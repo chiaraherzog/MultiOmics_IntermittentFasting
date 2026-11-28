@@ -1,5 +1,5 @@
 ---
-title: "Clinical data (F2, S4-6)"
+title: "Clinical data (Fig. 2, Supplementary Figs. S4–S6)"
 format:
   html:
     toc: true
@@ -8,27 +8,25 @@ format:
     code-tools: true
 ---
 
-::: {.panel-tabset}
-
 # Figures
 
 ::: {.panel-tabset}
 
-## Main figure 2
+## Figure 2
 
-![](figures-png/figure2-clinical.png)
+![](figures-png/Figure-2-Clinical.png)
 
-## Supplementary figure 4
+## Supplementary Figure S4
 
-![](figures-png/figure-s4.png)
+![](figures-png/Figure-S4-Clinical.png)
 
-## Supplementary figure 5
+## Supplementary Figure S5
 
-![](figures-png/figure-s5.png)
+![](figures-png/Figure-S5-Iron-Haemogram.png)
 
-## Supplementary figure 6
+## Supplementary Figure S6
 
-![](figures-png/figure-s6.png)
+![](figures-png/Figure-S6-Compliance-MCT.png)
 
 :::
 
@@ -70,6 +68,21 @@ source("src/comparison_plots.R")
 here::i_am("fig2-clin.qmd")
 ```
 
+Source data helpers: participant identifiers are replaced by `anon_ids()` (random, per-file permutation), so source data files cannot be linked to each other.
+
+```{r srcdata.helpers, eval = F}
+source(here::here("src/anonymise_ids.R"))
+
+# paired boxplot panels: one row per participant and visit (feature, value, compliance group, visit, anonymised id)
+src_paired <- function(p, label) {
+  p$data |>
+    as.data.frame() |>
+    dplyr::mutate(id = anon_ids(subjectId, label)) |>
+    dplyr::select(rowname, value, compliance, visitId, id) |>
+    dplyr::arrange(id, visitId)
+}
+```
+
 ```{r lmmdata, eval = F}
 # Load lmm data
 load("out/out_lmm_factor.Rdata")
@@ -85,7 +98,7 @@ vars <- c(vars, "vo2max_abs")
 
 load("data/data_raw.Rdata")
 df_raw <- as.data.frame(longForm(data[vars,,],
-                                   colData = c("age_at_consent", "interventionId", "subjectId", "visitId", "time", 'compliance', 'comprate', 'mpstatrs', 'pattern'))) |> 
+                                   colData = c("age_at_consent", "interventionId", "subjectId", "visitId", "time", 'compliance', 'comprate', 'mpstatrs', 'pattern'))) |>
   dplyr::filter(!is.na(value))
 
 df_raw <- df_raw |>
@@ -98,7 +111,7 @@ df_change <- as.data.frame(longForm(data[vars,,], colData = c("age_at_consent", 
 
 df_change <- df_change |>
   dplyr::filter(interventionId!='S' & !visitId %in% c("M12", "M18")) |>
-  dplyr::mutate(compliance = factor(compliance, levels = c("low", 'medium', 'high')))|> 
+  dplyr::mutate(compliance = factor(compliance, levels = c("low", 'medium', 'high')))|>
   dplyr::filter(!is.na(value))
 
 # Load data (normalised)
@@ -107,7 +120,7 @@ df_scaled <- as.data.frame(longForm(data[vars,,], colData = c("age_at_consent", 
 
 df_scaled <- df_scaled |>
   dplyr::filter(interventionId!='S' & !visitId %in% c("M12", "M18")) |>
-  dplyr::mutate(compliance = factor(compliance, levels = c("low", 'medium', 'high')))|> 
+  dplyr::mutate(compliance = factor(compliance, levels = c("low", 'medium', 'high')))|>
   dplyr::filter(!is.na(value))
 
 
@@ -117,26 +130,22 @@ df_change_scaled <- as.data.frame(longForm(data[vars,,], colData = c("age_at_con
 
 df_change_scaled <- df_change_scaled |>
   dplyr::filter(interventionId!='S' & !visitId %in% c("M12", "M18")) |>
-  dplyr::mutate(compliance = factor(compliance, levels = c("low", 'medium', 'high')))|> 
+  dplyr::mutate(compliance = factor(compliance, levels = c("low", 'medium', 'high')))|>
   dplyr::filter(!is.na(value))
 ```
 
-## Main figure 2
+## Figure 2
 
-### a-l) Linear modeling and main clinical changes
+Panels are written to `out/pdf/fig2/` and assembled in `figures-ai/figure2-clinical.af`.
+
+### a–j) BMI, fat mass and functional clinical features
 
 Initially, we illustrate main clinical changes to key variables, such as body mass index, fat mass, subcutaneous fat, or other variables related with cardiovascular activity and health (VO_2 peak, HDL).
 
-```{r main.bmi, fig.width = 12, fig.height = 7, eval = F}
-# A: Weight ; absolute ------------------
-a <- paired_longitudinal_compliance(df_raw, 'weight', p = 'p.signif',
-                                    ylab = "<b>weight</b><br>(kg)")
+Panel letters in the code comments below refer to the original order; in the figure the objects map as follows: `c` = a (BMI), `d` = b (∆ BMI, predicted), `e` = c (fat mass), `f` = d (∆ fat mass, predicted), `g` = e (subcutaneous fat), `h` = f (VO~2~peak), `i` = g (relative power at peak HR), `j` = h (HDL), `k` = i (LDL), `l` = j (LDH). The weight panels (not in the figure) are under "Other analyses" at the end of the page.
 
-# B: Weight ; LMM (change) ------------------
+```{r main.bmi, fig.width = 12, fig.height = 7, eval = F}
 source("src/lmm.R")
-b_mod <- lmm(df_change, variable = 'weight', ylab = "<b>∆ weight (predicted)</b><br>(kg)")
-b <- b_mod$plot + 
-  theme(aspect.ratio = 1.5)
 
 # C: BMI ; absolute ------------------
 c <- paired_longitudinal_compliance(df_raw, 'bmi', p = 'p.signif',
@@ -144,7 +153,7 @@ c <- paired_longitudinal_compliance(df_raw, 'bmi', p = 'p.signif',
 
 # D: BMI ; LMM (change) ------------------
 d_mod <- lmm(df_change, variable = 'bmi', ylab = "<b>∆ BMI (predicted)</b><br>(kg/m<sup>2</sup>)")
-d <- d_mod$plot + 
+d <- d_mod$plot +
   theme(aspect.ratio = 1.5)
 
 # E: Fat mass ; absolute --------------
@@ -152,7 +161,7 @@ e <- paired_longitudinal_compliance(df_raw, 'fm', p = 'p.signif',
                                ylab = "<b>fat mass</b><br>(%)",
                                filter_high = F)
 f_mod <- lmm(df_change, variable = 'fm', ylab = "<b>∆ absolute fat mass (predicted)</b><br>(%)")
-f <- f_mod$plot + 
+f <- f_mod$plot +
   theme(aspect.ratio = 1.5)
 
 # G: SCfat  --------------
@@ -160,17 +169,17 @@ g <- paired_longitudinal_compliance(df_raw, 'scfat', p = 'p.format',
                                     nn = 2,
                                ylab = "<b>subcutaneous fat</b><br>(mm)",
                                filter_high = T)
-# H: VO2Max --------------
+# H: VO2peak --------------
 h <- paired_longitudinal_compliance(df_raw, 'vo2max', p = 'p.format',
                                     nn = 2,
-                                    ylab = "<b>VO<sub>2</sub>max</b><br>(ml/min/kg)",
+                                    ylab = "<b>VO<sub>2</sub>peak</b><br>(ml/min/kg)",
                                filter_high = T)
 
 # I: Relmax cap --------------
 i <- paired_longitudinal_compliance(df_raw, 'relmaxcap', p = 'p.format',
                                             nn = 2,
                                             ylab = "<b>relative power at peak HR</b><br>(W/kg)",
-                                            filter_high = T) 
+                                            filter_high = T)
 
 # J: HDL --------------
 j <- paired_longitudinal_compliance(df_raw, 'hdl', p = 'p.format',
@@ -190,13 +199,6 @@ l <- paired_longitudinal_compliance(df_raw, 'ldh', p = 'p.format',
                                     ylab = "<b>lactate dehydrogenase</b><br>(U/L)",
                                filter_high = T)
 
-# # Response to reviewer: VAT/SAT ratio
-# paired_longitudinal_compliance(df_raw, variable = 'vifat_scfat_ratio',
-#                                nn = 2,
-#                                ylab = "∆ VAT/SAT ratio")
-
-
-
 # Set layout
 layout <- "
 AABCCD
@@ -212,81 +214,61 @@ plot
 ```
 
 ```{r print.main.bmi, eval = F}
-cairo_pdf("out/pdf/2a-k.pdf", width = 13, height = 7)
+cairo_pdf(here::here("out/pdf/fig2/2a-j.pdf"), width = 13, height = 7)
 print(plot)
 dev.off()
 ```
 
-```{r sourcedata.bmi.fm.pred}
-out <- c$data |> dplyr::select(rowname, value, compliance, visitId, subjectId)|> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
+```{r sourcedata.2a-j, eval = F}
+# a) BMI by compliance group (n = 93: 66 high, 19 medium, 8 low)
+src_paired(c, "2a") |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2a.txt"))
 
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2a.txt')
+# b) predicted change in BMI by compliance group (LMM)
+as.data.frame(d_mod$plot$data) |>
+  dplyr::transmute(month = x, compliance = group, predicted, conf.low, conf.high) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2b.txt"))
 
-out <- as.data.frame(d_mod$plot$data)
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2b.txt')
+# c) fat mass by compliance group
+src_paired(e, "2c") |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2c.txt"))
 
-out <- e$data |> dplyr::select(rowname, value, compliance, visitId, subjectId)|> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
+# d) predicted change in fat mass by compliance group (LMM)
+as.data.frame(f_mod$plot$data) |>
+  dplyr::transmute(month = x, compliance = group, predicted, conf.low, conf.high) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2d.txt"))
 
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2c.txt')
+# e-j) high compliance, M0 vs M6
+src_paired(g, "2e") |>   # subcutaneous fat
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2e.txt"))
 
-out <- as.data.frame(f_mod$plot$data)
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2d.txt')
+src_paired(h, "2f") |>   # VO2peak
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2f.txt"))
 
+src_paired(i, "2g") |>   # relative power at peak HR
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2g.txt"))
 
-out <- g$data |> dplyr::select(rowname, value, compliance, visitId, subjectId)|> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
+src_paired(j, "2h") |>   # HDL
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2h.txt"))
 
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2e.txt')
+src_paired(k, "2i") |>   # LDL
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2i.txt"))
 
-
-out <- h$data |> dplyr::select(rowname, value, compliance, visitId, subjectId)|> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2f.txt')
-
-out <- i$data |> dplyr::select(rowname, value, compliance, visitId, subjectId)|> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2g.txt')
-
-out <- j$data |> dplyr::select(rowname, value, compliance, visitId, subjectId)|> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2h.txt')
-
-
-out <- k$data |> dplyr::select(rowname, value, compliance, visitId, subjectId)|> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2i.txt')
-
-out <- l$data |> dplyr::select(rowname, value, compliance, visitId, subjectId)|> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2j.txt')
+src_paired(l, "2j") |>   # LDH
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2j.txt"))
 ```
 
-### k) Overall effects 
+### k) Overall effects (heatmap)
 
 To give an overview of changes across all clinical measurements, we can visualise these as a heatmap.
 
@@ -307,17 +289,37 @@ p <- plot_lmm_heatmap_v4(lmm_data_time = out_lmm$`Minimal model`,
 ```
 
 ```{r print.fragmodel, eval=F}
-cairo_pdf("out/pdf/2k.pdf", width = 6.25, height = 8.25)
+cairo_pdf(here::here("out/pdf/fig2/2k.pdf"), width = 6.25, height = 8.25)
 print(p)
 dev.off()
 ```
 
-```{r}
-out <- as.data.frame(p@matrix)
-out$var <- p@row_names_param$labels
+```{r sourcedata.2k, eval = F}
+# Data behind the heatmap, in the row order of the figure: scaled estimates (time model, and time x high
+# compliance), the star labels as plotted ("(FDR)" = bold in the figure, FDR < 0.05 within data layer)
+# and the baseline correlation with age (right-hand annotation).
+hm <- environment(p@matrix_param$cell_fun)$tmp
+pdf(NULL); ord <- unlist(ComplexHeatmap::row_order(ComplexHeatmap::draw(p))); invisible(dev.off())
+fdr_mark <- function(s) ifelse(grepl("<b>", s, fixed = TRUE), paste0(gsub("<b>|</b>", "", s), " (FDR)"), s)
 
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2k.txt')
+hm[ord, ] |>
+  dplyr::transmute(feature = x, assay,
+                   estimate_time_M2 = estimate_visitIdM2,
+                   estimate_time_M4 = estimate_visitIdM4,
+                   estimate_time_M6 = estimate_visitIdM6,
+                   estimate_highcompliance_M2 = `estimate_visitIdM2:compliancehigh`,
+                   estimate_highcompliance_M4 = `estimate_visitIdM4:compliancehigh`,
+                   estimate_highcompliance_M6 = `estimate_visitIdM6:compliancehigh`,
+                   stars_time_M2 = fdr_mark(p.value_visitIdM2),
+                   stars_time_M4 = fdr_mark(p.value_visitIdM4),
+                   stars_time_M6 = fdr_mark(p.value_visitIdM6),
+                   stars_highcompliance_M2 = fdr_mark(`p.value_visitIdM2:compliancehigh`),
+                   stars_highcompliance_M4 = fdr_mark(`p.value_visitIdM4:compliancehigh`),
+                   stars_highcompliance_M6 = fdr_mark(`p.value_visitIdM6:compliancehigh`),
+                   age_correlation_r = cor,
+                   age_correlation_p = p) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2k.txt"))
 ```
 
 ### l) PCA and scree plot
@@ -328,13 +330,13 @@ For the PCA of clinical data, data are loaded in wide format.
 load("data/data_normalized.Rdata")
 vars <- read.table("src/clinical_variables.csv", header = T, sep = ',') |> dplyr::pull(x)
 labels = read.table("src/clinical_variables.csv", header = T, sep = ',')
-labels <-  labels |> 
+labels <-  labels |>
   dplyr::add_row(x = 'age_at_consent',
                  label = 'age at consent')
 
 data_pca <- as.data.frame(wideFormat(data[vars,,],
-                                 colData = c('subjectId', 'interventionId', 'time', 'compliance', 'age_at_consent'))) |> 
-  dplyr::filter(interventionId != "S" & time %in% c(0, 6) & compliance == 'high') |> 
+                                 colData = c('subjectId', 'interventionId', 'time', 'compliance', 'age_at_consent'))) |>
+  dplyr::filter(interventionId != "S" & time %in% c(0, 6) & compliance == 'high') |>
   tibble::column_to_rownames('primary')
 ```
 
@@ -344,7 +346,7 @@ Relabeling column names using label table for easier interpretation.
 # remove superfluous parts of rownames and relabel
 colnames(data_pca) <- gsub("Functional.sports.exam_|Vascular.and.body.sonography_|Body.composition_|Blood.haemogram_|Skin.histology.and.transepidermal.water.loss.assay_", "", colnames(data_pca))
 
-data_pca <- data_pca |> 
+data_pca <- data_pca |>
   dplyr::rename_at(vars(labels[labels$x %in% colnames(data_pca),]$x), ~ labels[labels$x %in% colnames(data_pca),]$label)
 ```
 
@@ -356,20 +358,20 @@ library(factoextra)
 library(FactoMineR)
 
 # keep complete observations only
-complete <- data_pca |> 
-  dplyr::group_by(subjectId) |> 
-  dplyr::count() |> 
+complete <- data_pca |>
+  dplyr::group_by(subjectId) |>
+  dplyr::count() |>
   dplyr::filter(n == 2)
 
-dat_pca <- data_pca |> 
-  dplyr::filter(subjectId %in% complete$subjectId) |> 
-  dplyr::mutate(interventionId = ifelse(interventionId == "I", 0, 1)) |> 
-  select_if(is.numeric) |> 
-  dplyr::select_if(~!all(is.na(.))) 
+dat_pca <- data_pca |>
+  dplyr::filter(subjectId %in% complete$subjectId) |>
+  dplyr::mutate(interventionId = ifelse(interventionId == "I", 0, 1)) |>
+  select_if(is.numeric) |>
+  dplyr::select_if(~!all(is.na(.)))
 
 nb <- missMDA::estim_ncpPCA(dat_pca, ncp.max = 10, method.cv = "Kfold", scale=T,verbose = F) # estimate number of dimensions
 dat_pca_imp <- missMDA::imputePCA(dat_pca, ncp = 6, scale = T) # impute missing values
-res.pca <- FactoMineR::PCA(dat_pca_imp$completeObs,graph = F) # perform PCA on the complete obs
+res.pca <- FactoMineR::PCA(dat_pca_imp$completeObs,graph = F, ncp = 10) # perform PCA on the complete obs (ncp = 10: FactoMineR >= 2.18 only returns eigenvalues for ncp components, scree shows 10)
 ```
 
 Let's look at the contributions:
@@ -389,20 +391,20 @@ l <- factoextra::fviz_screeplot(res.pca,
 ```
 
 ```{r print.scree, eval = F}
-cairo_pdf("out/pdf/2l.pdf",
+cairo_pdf(here::here("out/pdf/fig2/2l.pdf"),
           width = 3,
           height = 4)
 plot(l)
 dev.off()
 ```
 
-```{r source.data.pca.scree}
+```{r sourcedata.2l, eval = F}
+# dim = principal component, eig = percentage of variance explained
 l$data |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2l.txt')
-
+                      file = here::here("srcdata/2l.txt"))
 ```
 
-### m) PCA plot (two axes)
+### m) PCA biplot (PC1, PC2)
 
 ```{r pcaplot, fig.width = 4.5, fig.height = 4, eval = F}
 a <- factoextra::fviz_pca_biplot(res.pca,
@@ -418,7 +420,7 @@ a <- factoextra::fviz_pca_biplot(res.pca,
                 repel = T) +
   theme_bw() +
   theme(aspect.ratio = 1) +
-  guides(fill = element_blank()) +
+  guides(fill = "none") + # element_blank() is not a valid guide under ggplot2 >= 4.0
   scale_colour_manual(name = 'month',
                       values = cols[c(7, 3)],
                       aesthetics = c('fill', 'colour')) +
@@ -429,32 +431,35 @@ print(a)
 ```
 
 ```{r print.pca, eval = F}
-cairo_pdf("out/pdf/2m.pdf",
+cairo_pdf(here::here("out/pdf/fig2/2m.pdf"),
           width = 4.5,
           height = 4)
 print(a)
 dev.off()
 ```
 
-```{r sourcedata.pca.biplot}
-a$data |> 
-  dplyr::select(c(Groups, x, y)) |>
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2m.txt')
+```{r sourcedata.2m, eval = F}
+# individuals (PC1/PC2 scores, month 0 or 6) and the five variable arrows as drawn (scaled coordinates)
+arrows <- a$layers[[which(sapply(a$layers, function(ly) inherits(ly$geom, "GeomSegment")))]]$data
 
+dplyr::bind_rows(
+  a$data |> dplyr::transmute(type = "individual", variable = NA_character_, month = as.character(Groups), PC1 = x, PC2 = y),
+  arrows |> dplyr::transmute(type = "variable arrow", variable = name, month = NA_character_, PC1 = x, PC2 = y)) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/2m.txt"))
 ```
 
-### n-p) Contributions to the PCs
+### n–q) Contributions to PC1–PC4
 
 ```{r contrib, fig.width=10, fig.height = 12, eval = F}
-contributions <- res.pca$var$contrib |> 
-  as.data.frame() |> 
-  dplyr::select(Dim.1:Dim.4) |> 
-  tibble::rownames_to_column("variable") |> 
-  dplyr::mutate(theo_contrib = 100/length(unique(variable))) |> 
+contributions <- res.pca$var$contrib |>
+  as.data.frame() |>
+  dplyr::select(Dim.1:Dim.4) |>
+  tibble::rownames_to_column("variable") |>
+  dplyr::mutate(theo_contrib = 100/length(unique(variable))) |>
   tidyr::pivot_longer(Dim.1:Dim.4,
                       names_to = 'pc',
-                      values_to = 'value') |> 
+                      values_to = 'value') |>
   dplyr::left_join(labels, by = c('variable' = 'label'))
 
 assaycols = c("Blood haemogram" = "#ec6669",
@@ -465,10 +470,10 @@ assaycols = c("Blood haemogram" = "#ec6669",
               "Skin histology and TEWL" = "#5f70a8",
               "Vascular features" = '#0d49a1')
 
-pc1 <- contributions |> 
-  dplyr::filter(pc == 'Dim.1') |> 
-  dplyr::arrange(desc(value)) |> 
-  dplyr::slice(1:10) |> 
+pc1 <- contributions |>
+  dplyr::filter(pc == 'Dim.1') |>
+  dplyr::arrange(desc(value)) |>
+  dplyr::slice(1:10) |>
   ggplot(aes(x = reorder(variable, -value),
              y = value)) +
   geom_col(aes(fill = assay2)) +
@@ -483,10 +488,10 @@ pc1 <- contributions |>
        title = 'PC1') +
   scale_fill_manual(values = assaycols)
 
-pc2 <- contributions |> 
-  dplyr::filter(pc == 'Dim.2') |> 
-  dplyr::arrange(desc(value)) |> 
-  dplyr::slice(1:10) |> 
+pc2 <- contributions |>
+  dplyr::filter(pc == 'Dim.2') |>
+  dplyr::arrange(desc(value)) |>
+  dplyr::slice(1:10) |>
   ggplot(aes(x = reorder(variable, -value),
              y = value)) +
   geom_col(aes(fill = assay2)) +
@@ -501,10 +506,10 @@ pc2 <- contributions |>
        title = 'PC2') +
   scale_fill_manual(values = assaycols)
 
-pc3 <- contributions |> 
-  dplyr::filter(pc == 'Dim.3') |> 
-  dplyr::arrange(desc(value)) |> 
-  dplyr::slice(1:10) |> 
+pc3 <- contributions |>
+  dplyr::filter(pc == 'Dim.3') |>
+  dplyr::arrange(desc(value)) |>
+  dplyr::slice(1:10) |>
   ggplot(aes(x = reorder(variable, -value),
              y = value)) +
   geom_col(aes(fill = assay2)) +
@@ -520,10 +525,10 @@ pc3 <- contributions |>
   scale_fill_manual(values = assaycols)
 
 
-pc4 <- contributions |> 
-  dplyr::filter(pc == 'Dim.4') |> 
-  dplyr::arrange(desc(value)) |> 
-  dplyr::slice(1:10) |> 
+pc4 <- contributions |>
+  dplyr::filter(pc == 'Dim.4') |>
+  dplyr::arrange(desc(value)) |>
+  dplyr::slice(1:10) |>
   ggplot(aes(x = reorder(variable, -value),
              y = value)) +
   geom_col(aes(fill = assay2)) +
@@ -544,31 +549,33 @@ plot <- (pc1|pc2)/(pc3|pc4) &
 ```
 
 ```{r print.contrib, eval = F}
-cairo_pdf("out/pdf/2o-q.pdf", width = 5.5, height = 7)
+cairo_pdf(here::here("out/pdf/fig2/2n-q.pdf"), width = 5.5, height = 7)
 print(plot)
 dev.off()
 ```
 
-```{r sourcedata.pca.contrib.scree}
-
+```{r sourcedata.2n-q, eval = F}
+# top 10 contributors per PC (n = PC1, o = PC2, p = PC3, q = PC4); the dashed line is 100/number of variables
 pcs <- list(pc1, pc2, pc3, pc4)
-out <- imap_dfr(pcs, function(p, i) {
+out <- purrr::imap_dfr(pcs, function(p, i) {
   p$data |>
     dplyr::mutate(PC = paste0("PC", i), rank = dplyr::row_number()) |>
-    dplyr::select(PC, rank, variable, assay2, value) |> 
+    dplyr::select(PC, rank, variable, assay2, value) |>
     dplyr::rename(feature = variable,
                   assay = assay2)
 })
 
-
 out |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/2n-q.txt')
-
+              file = here::here("srcdata/2n-q.txt"))
 ```
 
 
-## Supplementary figure 4
+## Supplementary Figure S4
+
+Written entirely by code (`figures-png/Figure-S4-Clinical.png`, `figures-pdf/Figure-S4-Clinical.pdf`).
+
+### a–k) Change from baseline by compliance group
 
 ```{r supplfig.clin, fig.width = 12, fig.height = 20, eval = F}
 a <- paired_longitudinal_compliance(df_change, 'scfat',
@@ -601,82 +608,7 @@ g <- paired_longitudinal_compliance(df_change, 'vo2max_abs',
                                nn = 2,
                                ylab = '<b>∆ absolute VO<sub>2</sub>peak</b><br>(ml/min)')
 
-# ### CUSTOM ABSOLUTE VO2MAX:
-# load("data/data_raw.Rdata")
-# 
-# # get weight + vo2max + power
-# tmp <- as.data.frame(wideFormat(subsetByAssay(data, c("Body composition", "Functional sports exam")),
-#                                  colDataCols = c("interventionId", "subjectId", "compliance", 
-#                                                  "visitId"))) |> 
-#   dplyr::filter(visitId %in% c("M0", "M6") & interventionId %in% c("K", "I")) |> 
-#   dplyr::select(primary:visitId,
-#                 Body.composition_weight,
-#                 Functional.sports.exam_relpower60hf:Functional.sports.exam_relmaxcap,Functional.sports.exam_absmaxcap,
-#                 Functional.sports.exam_vo2max) |> 
-#   dplyr::rename_with(~gsub("Body.composition_|Functional.sports.exam_", "", .x)) |> 
-#   dplyr::rowwise() |> 
-#   dplyr::mutate(abspower60hf = relpower60hf*weight,
-#                 abspower80hf = relpower80hf*weight,
-#                 absmaxcap2 = relmaxcap*weight,
-#                 vo2max_abs = vo2max*weight) |> 
-#   dplyr::ungroup()
-# 
-# # sanity check:
-# plot(tmp$absmaxcap, tmp$absmaxcap2) # generally correlated, so this is probably ok.
-# 
-# tmp_long <- tmp |>
-#   tidyr::pivot_wider(id_cols = c("subjectId", "compliance"),
-#                      values_from = vo2max_abs,
-#                      names_from = 'visitId') |> 
-#   dplyr::rowwise() |> 
-#   dplyr::mutate(M6 = M6-M0, M0= 0) |>
-#   ungroup() |> 
-#   dplyr::filter(!is.na(M6)) |> 
-#   tidyr::pivot_longer(cols = c(M0, M6),
-#                       names_to = 'visitId',
-#                       values_to = 'value') |> 
-#   dplyr::mutate(rowname = 'vo2max_abs')
-# 
-# g <- paired_longitudinal_compliance(tmp_long, 'vo2max_abs',
-#                                nn = 2,
-#                                ylab = '<b>∆ absolute VO<sub>2</sub>peak</b><br>(ml/min)',
-#                                fdr = F)
-# 
-#   
-# tmp |> 
-#   ggplot(aes(x = visitId,
-#              y = vo2max_abs)) +
-#   geom_boxplot() +
-#   ggpubr::stat_compare_means(ref.group = 'M0')
-# 
-# tmp |> 
-#   ggplot(aes(x = visitId,
-#              y = vo2max_abs)) +
-#   geom_boxplot() +
-#   facet_wrap(~compliance) +
-#   ggpubr::stat_compare_means(ref.group = 'M0')
-# 
-# tmp |> 
-#   ggplot(aes(x = visitId,
-#              y = vo2max)) +
-#   geom_boxplot() +
-#   facet_wrap(~compliance) +
-#   ggpubr::stat_compare_means(ref.group = 'M0')
-# 
-# tmp |> 
-#   ggplot(aes(x = visitId,
-#              y = relmaxcap)) +
-#   geom_boxplot() +
-#   facet_wrap(~compliance) +
-#   ggpubr::stat_compare_means(ref.group = 'M0')
-# 
-# tmp |> 
-#   ggplot(aes(x = visitId,
-#              y = absmaxcap2)) +
-#   geom_boxplot() +
-#   facet_wrap(~compliance) +
-#   ggpubr::stat_compare_means(ref.group = 'M0')
-
+# (an earlier hand-computed absolute VO2peak is kept, commented, under "Other analyses" at the end of the page)
 
 h <- paired_longitudinal_compliance(df_change, 'hdl',
                                nn = 2,
@@ -695,10 +627,6 @@ k <- paired_longitudinal_compliance(df_change, 'ethickum',
                                      ylab = '<b>∆ epidermal thickness</b><br>(µm)')
 
 
-
-
-
-
 design <-"
 AABBCC
 DDDEEE
@@ -713,39 +641,40 @@ plot <- (a+b+c+d+e+f+
 ```
 
 ```{r print.supplementary, eval = F}
-cairo_pdf("figures-pdf/s4.pdf", width = 11, height = 16)
+cairo_pdf(here::here("figures-pdf/Figure-S4-Clinical.pdf"), width = 11, height = 16)
 print(plot)
 dev.off()
 
 
 ggsave(plot,
-       filename = 'figures-png/figure-s4.png',
+       filename = here::here("figures-png/Figure-S4-Clinical.png"),
        dpi = 600,
        width = 11,
        height = 16,
        unit = 'in')
 ```
 
-```{r sourcedata.suppl4}
+```{r sourcedata.s4, eval = F}
+# one file per panel: srcdata/s4a.txt ... srcdata/s4k.txt
 plots <- list(a,b,c,d,e,f,g,h,i,j,k)
 
-letters_ab <- letters[1:11] 
-
-iwalk(plots, function(p, i) {
-  p$data |>
-    dplyr::select(rowname, value, subjectId, visitId, compliance) |> 
-    dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-    dplyr::arrange(id) |> dplyr::select(-subjectId)  |> 
+purrr::iwalk(plots, function(p, i) {
+  lab <- paste0("s4", letters[i])
+  src_paired(p, lab) |>
     write.table(quote = FALSE, sep = "\t", row.names = FALSE, col.names = TRUE,
-              file = paste0("srcdata/s4", letters_ab[i], ".txt"))
+                file = here::here(paste0("srcdata/", lab, ".txt")))
 })
 ```
 
 
 
-## Supplementary Figure 5
+## Supplementary Figure S5
 
-```{r}
+Written entirely by code (`figures-png/Figure-S5-Iron-Haemogram.png`, `figures-pdf/Figure-S5-Iron-Haemogram.pdf`).
+
+### a–h) Iron status and red blood cell markers
+
+```{r s5, eval = F}
 source(here("src/paired_longitudinal_compliance.R"))
 a <- paired_longitudinal_compliance(df_raw, variable = 'ferritin', nn = 2,
                                ylab = '<b>Ferritin</b><br>mg/dL') +
@@ -802,80 +731,55 @@ plot <- (a|b)/(c|d)/(e|f)/(g|h) +
 ```
 
 
-```{r}
-cairo_pdf(here("figures-pdf/s5.pdf"), width = 8, height = 12.5)
+```{r print.s5, eval = F}
+cairo_pdf(here::here("figures-pdf/Figure-S5-Iron-Haemogram.pdf"), width = 8, height = 12.5)
 print(plot)
 dev.off()
 
-ggsave(plot = plot, filename = here("figures-png/figure-s5.png"), width = 8, height = 13,  unit = 'in',
+ggsave(plot = plot, filename = here::here("figures-png/Figure-S5-Iron-Haemogram.png"), width = 8, height = 13,  unit = 'in',
        dpi = 600)
 
 ```
 
-```{r sourcedata.s5}
-out <- a$data |> 
-  dplyr::select(rowname, value, compliance, visitId, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
+```{r sourcedata.s5, eval = F}
+# a-e, h) by compliance group
+for (x in list(list(a, "s5a"),   # ferritin
+               list(b, "s5b"),   # transferrin
+               list(c, "s5c"),   # haemoglobin
+               list(d, "s5d"),   # erythrocytes
+               list(e, "s5e"),   # haematocrit
+               list(h, "s5h"))) { # vitamin B9
+  src_paired(x[[1]], x[[2]]) |>
+    write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                file = here::here(paste0("srcdata/", x[[2]], ".txt")))
+}
 
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s5a.txt')
+# f, g) by fasting pattern (all compliance groups; line breaks of the facet labels removed)
+src_fp <- function(p, label) {
+  p$data |>
+    as.data.frame() |>
+    dplyr::mutate(id = anon_ids(subjectId, label),
+                  pattern = gsub("\n", " ", as.character(pattern))) |>
+    dplyr::select(rowname, value, pattern, visitId, id) |>
+    dplyr::arrange(id, visitId)
+}
 
-out <- b$data |> 
-  dplyr::select(rowname, value, compliance, visitId, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
+src_fp(f, "s5f") |>   # ferritin
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/s5f.txt"))
 
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s5b.txt')
-
-out <- c$data |> 
-  dplyr::select(rowname, value, compliance, visitId, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s5c.txt')
-
-out <- d$data |> 
-  dplyr::select(rowname, value, compliance, visitId, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s5d.txt')
-
-
-out <- f$data  |> 
-  dplyr::select(rowname, value, compliance, visitId, subjectId, pattern) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s5f.txt')
-
-
-out <- g$data  |> 
-  dplyr::select(rowname, value, compliance, visitId, subjectId, pattern) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s5g.txt')
-
-out <- h$data  |> 
-  dplyr::select(rowname, value, compliance, visitId, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s5h.txt')
-
+src_fp(g, "s5g") |>   # transferrin
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/s5g.txt"))
 ```
 
-## Supplementary figure 6
+## Supplementary Figure S6
 
-Here we show some examples of compliance and MCT modulation, using the example of fat mass. 
+Written entirely by code (`figures-png/Figure-S6-Compliance-MCT.png`).
+
+### a–b) Fat mass by compliance group and by intervention group
+
+Here we show some examples of compliance and MCT modulation, using the example of fat mass.
 
 ```{r supplementary, fig.width = 8, fig.height = 3.75, eval=F}
 compliance <- paired_longitudinal_compliance(df_change, 'fm',
@@ -896,28 +800,129 @@ print(plot)
 
 ```{r print.suppl, eval = F}
 ggsave(plot,
-       filename = 'figures-png/figure-s6.png',
+       filename = here::here("figures-png/Figure-S6-Compliance-MCT.png"),
        width = 8,
        height = 3.75,
        units = 'in')
 ```
 
 
-```{r sourcedata.s6}
-out <- compliance$data |> 
-  dplyr::select(rowname, compliance, visitId, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
+```{r sourcedata.s6, eval = F}
+# a) change in fat mass by compliance group
+src_paired(compliance, "s6a") |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/s6a.txt"))
 
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s6a.txt')
-
-
-out <- intervention$data |> 
-  dplyr::select(rowname, value, compliance, visitId)
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s6b.txt')
+# b) high compliance: I versus K at M2, M4, M6 (unpaired, no participant link needed)
+intervention$data |>
+  as.data.frame() |>
+  dplyr::select(rowname, value, interventionId, compliance, visitId) |>
+  dplyr::arrange(visitId, interventionId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/s6b.txt"))
 ```
 
-:::
+# Other analyses (not in the figures)
+
+## Weight (Fig. 2 shows BMI instead)
+
+```{r weight, eval = F}
+# A: Weight ; absolute ------------------
+a <- paired_longitudinal_compliance(df_raw, 'weight', p = 'p.signif',
+                                    ylab = "<b>weight</b><br>(kg)")
+
+# B: Weight ; LMM (change) ------------------
+source("src/lmm.R")
+b_mod <- lmm(df_change, variable = 'weight', ylab = "<b>∆ weight (predicted)</b><br>(kg)")
+b <- b_mod$plot +
+  theme(aspect.ratio = 1.5)
+```
+
+## VAT/SAT ratio (response to reviewer)
+
+```{r vat.sat.reviewer, eval = F}
+# # Response to reviewer: VAT/SAT ratio
+# paired_longitudinal_compliance(df_raw, variable = 'vifat_scfat_ratio',
+#                                nn = 2,
+#                                ylab = "∆ VAT/SAT ratio")
+```
+
+## Hand-computed absolute VO~2~peak (superseded by `vo2max_abs`, Supplementary Fig. S4g)
+
+```{r custom.abs.vo2max, eval = F}
+# ### CUSTOM ABSOLUTE VO2MAX:
+# load("data/data_raw.Rdata")
+#
+# # get weight + vo2max + power
+# tmp <- as.data.frame(wideFormat(subsetByAssay(data, c("Body composition", "Functional sports exam")),
+#                                  colDataCols = c("interventionId", "subjectId", "compliance",
+#                                                  "visitId"))) |>
+#   dplyr::filter(visitId %in% c("M0", "M6") & interventionId %in% c("K", "I")) |>
+#   dplyr::select(primary:visitId,
+#                 Body.composition_weight,
+#                 Functional.sports.exam_relpower60hf:Functional.sports.exam_relmaxcap,Functional.sports.exam_absmaxcap,
+#                 Functional.sports.exam_vo2max) |>
+#   dplyr::rename_with(~gsub("Body.composition_|Functional.sports.exam_", "", .x)) |>
+#   dplyr::rowwise() |>
+#   dplyr::mutate(abspower60hf = relpower60hf*weight,
+#                 abspower80hf = relpower80hf*weight,
+#                 absmaxcap2 = relmaxcap*weight,
+#                 vo2max_abs = vo2max*weight) |>
+#   dplyr::ungroup()
+#
+# # sanity check:
+# plot(tmp$absmaxcap, tmp$absmaxcap2) # generally correlated, so this is probably ok.
+#
+# tmp_long <- tmp |>
+#   tidyr::pivot_wider(id_cols = c("subjectId", "compliance"),
+#                      values_from = vo2max_abs,
+#                      names_from = 'visitId') |>
+#   dplyr::rowwise() |>
+#   dplyr::mutate(M6 = M6-M0, M0= 0) |>
+#   ungroup() |>
+#   dplyr::filter(!is.na(M6)) |>
+#   tidyr::pivot_longer(cols = c(M0, M6),
+#                       names_to = 'visitId',
+#                       values_to = 'value') |>
+#   dplyr::mutate(rowname = 'vo2max_abs')
+#
+# g <- paired_longitudinal_compliance(tmp_long, 'vo2max_abs',
+#                                nn = 2,
+#                                ylab = '<b>∆ absolute VO<sub>2</sub>peak</b><br>(ml/min)',
+#                                fdr = F)
+#
+#
+# tmp |>
+#   ggplot(aes(x = visitId,
+#              y = vo2max_abs)) +
+#   geom_boxplot() +
+#   ggpubr::stat_compare_means(ref.group = 'M0')
+#
+# tmp |>
+#   ggplot(aes(x = visitId,
+#              y = vo2max_abs)) +
+#   geom_boxplot() +
+#   facet_wrap(~compliance) +
+#   ggpubr::stat_compare_means(ref.group = 'M0')
+#
+# tmp |>
+#   ggplot(aes(x = visitId,
+#              y = vo2max)) +
+#   geom_boxplot() +
+#   facet_wrap(~compliance) +
+#   ggpubr::stat_compare_means(ref.group = 'M0')
+#
+# tmp |>
+#   ggplot(aes(x = visitId,
+#              y = relmaxcap)) +
+#   geom_boxplot() +
+#   facet_wrap(~compliance) +
+#   ggpubr::stat_compare_means(ref.group = 'M0')
+#
+# tmp |>
+#   ggplot(aes(x = visitId,
+#              y = absmaxcap2)) +
+#   geom_boxplot() +
+#   facet_wrap(~compliance) +
+#   ggpubr::stat_compare_means(ref.group = 'M0')
+```

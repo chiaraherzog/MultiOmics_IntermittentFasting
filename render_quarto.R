@@ -1,6 +1,3 @@
-quarto::quarto_render('index.qmd')
-input <- list.files(".", recursive = F)[grepl(".qmd$", list.files(".", recursive = F))]
-
-for (i in input[!input %in% c('index.qmd')]){
-  quarto::quarto_render(i)
-}
+# Render the documentation website (pages listed in _quarto.yml).
+# No code chunk is evaluated (execute: eval: false), so this needs no data.
+quarto::quarto_render()

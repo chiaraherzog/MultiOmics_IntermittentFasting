@@ -1,5 +1,5 @@
 ---
-title: "Immune and metabolome data (F4, S8-11)"
+title: "Immune cells and metabolome (Fig. 4, Supplementary Figs. S8–S11)"
 format:
   html:
     toc: true
@@ -8,35 +8,37 @@ format:
     code-tools: true
 ---
 
-::: {.panel-tabset}
-
 # Figures
 
 ::: {.panel-tabset}
 
-## Main figure 4
+## Figure 4
 
-![](figures-png/figure4-imm-metab.png)
+![](figures-png/Figure-4-Immune-Metabolome.png)
 
-## Supplementary Figure 8
+## Supplementary Figure S8
 
-![](figures-png/figure-s8.png)
+![](figures-png/Figure-S8-Immune.png)
 
-## Supplementary Figure 9
+## Supplementary Figure S9
 
-![](figures-png/figure-s9.png)
+![](figures-png/Figure-S9-ImmuneAge.png)
 
-## Supplementary Figure 10
+## Supplementary Figure S10
 
-![](figures-png/figure-s10-imm.png)
+![](figures-png/Figure-S10-Immune-Stimulation.png)
 
-## Supplementary Figure 11
+## Supplementary Figure S11
 
-![](figures-png/figure-s11-metab.png)
+![](figures-png/Figure-S11-Metabolome.png)
 
 :::
 
 # Code
+
+Panels are written to `out/pdf/fig4/` and `out/pdf/s8/`, `out/pdf/s10/`, `out/pdf/s11/` and assembled in the
+Affinity masters `figures-ai/figure4-imm-metab.af`, `s8.af`, `s10-imm.af` and `s11-metab.af`.
+Supplementary Fig. S9 is written by code. Source data go to `srcdata/`.
 
 ## Setup
 
@@ -82,6 +84,38 @@ source("src/pca.R")
 source("src/pcaHeatmap.R")
 source("src/pcaBiplot.R")
 source("src/FDRcorr.R")
+source(here::here("src/anonymise_ids.R")) # anon_ids() for source data
+
+# Correlation label for ggpubr::stat_cor (4b, S9, S10d/e): R with 2 decimals, P with
+# 2 significant digits (e.g. 9.4e-14, 0.0012). ggpubr >= 1.0 ignores p.digits for P values
+# in scientific notation and prints them in full (e.g. 0.0000000001488251).
+# P is returned quoted, so plotmath shows the text as written.
+fmt_p_plotmath <- function(p) {
+  paste0('"', ifelse(p < 0.001, formatC(p, format = "e", digits = 1), as.character(signif(p, 2))), '"')
+}
+cor_label <- aes(label = after_stat(paste0("italic(R)~`=`~\"", sprintf("%.2f", r),
+                                           "\"*`,`~italic(p)~`=`~", fmt_p_plotmath(p))))
+
+# Source data for the heatmaps drawn by plot_heatmap_Metab() / plot_lmm_heatmap_v4() (4e, 4f, S8d, S8e,
+# S10c): the plotted table (cell values, significance stars, baseline age correlation) is kept in the
+# environment of the heatmap's cell function (cell values: the heatmap matrix). Row labels as in the figure (**bold**, *italic*);
+# stars marked "(bold)" are printed in bold (FDR < 0.05).
+heatmap_source <- function(ht, label = "feature", group = NULL, group_name = "group") {
+  env <- environment(ht@matrix_param$cell_fun)
+  tab <- as.data.frame(env$tmp)
+  stars <- as.data.frame(as.matrix(tab[, env$ind_p, drop = FALSE]))
+  stars[] <- lapply(stars, function(s) ifelse(grepl("<b>", s), paste0(gsub("<b>|</b>", "", s), " (bold)"), s))
+  names(stars) <- paste0("stars_", sub("^p(\\.value)?_", "", names(stars)))
+  out <- data.frame(label = as.character(unclass(ht@row_names_param$labels)), check.names = FALSE)
+  if (!is.null(group)) out[[group_name]] <- tab[[group]]
+  out <- cbind(out, ht@matrix, stars)
+  if ("cor" %in% names(tab)) {
+    out$age_cor_baseline <- tab$cor
+    out$age_cor_baseline_p <- tab$p
+  }
+  names(out)[1] <- label
+  out
+}
 
 # path
 here::i_am("fig4-imm-metabolome.qmd")
@@ -113,9 +147,9 @@ ref_saliva <-  readRDS("out/RefMet_mapped_saliva.Rds")
 ref_urine <-  readRDS("out/RefMet_mapped_urine.Rds")
 ```
 
-## Main figure 
+## Figure 4
 
-### a) ImmuneAge coefficients
+### a) ImmuneAge weights
 
 ```{r immage.coef}
 load("out/ImmAge_gen_coef.Rdata") # ImmAge_gen_coef
@@ -124,8 +158,9 @@ tmp <- ImmAge_gen_coef |>
   dplyr::left_join(dplyr::select(populations, name, `population name`)) |> 
   dplyr::rename(pop_name = `population name`) |> 
   dplyr::mutate(pop_name = gsub("[+]", "<sup>+</sup>", pop_name),
-                pop_name = gsub("[-]", "<sup>-</sup>", pop_name),
-                pop_name = gsub("REG", "<sub>REG</sup>", pop_name))
+                # superscript only marker-final minus (CD57-, KLRG1-); keep hyphens in PD-1, HLA-DR, IL-2, IFN-γ
+                pop_name = gsub("(?<=[0-9])-", "<sup>-</sup>", pop_name, perl = TRUE),
+                pop_name = gsub("REG", "<sub>REG</sub>", pop_name))
 
 immage <- tmp |> 
   dplyr::mutate(col = ifelse(sign(s1) == 1, '(+)', '(-)')) |> 
@@ -155,18 +190,22 @@ immage <- tmp |>
 ```
 
 ```{r print.immage.coef}
-cairo_pdf(here("out/pdf/4a.pdf"),
-          width = 3, height = 2.5)
+cairo_pdf(here("out/pdf/fig4/4a.pdf"), # wider since atlas population names (Aug 2025) are longer
+          width = 5, height = 2.75)
 print(immage)
 dev.off()
 ```
 
 ```{r sourcedata.coef}
-ImmAge_gen_coef |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/4a.txt')
+# population name (as plotted, without the markdown) and ImmuneAge weight
+ImmAge_gen_coef |>
+  dplyr::left_join(dplyr::select(populations, name, `population name`)) |>
+  dplyr::select(population = `population name`, weight = s1) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/4a.txt"))
 ```
 
-### b) ImmAge correlation with age
+### b) ImmuneAge vs age
 
 ```{r immage}
 load(here("data/data_raw.Rdata"))
@@ -178,14 +217,14 @@ df <- longForm(data[,,44], colDataCols = c("interventionId", "subjectId", "visit
 labx <- '<b>Age at baseline</b>'
 laby <- '<b>ImmuneAge</b>'
 
-immage <- df |> 
+immage <- df |>
   dplyr::filter(rowname == 'ImmAge_gen') |> 
   ggplot(aes(x = age_at_consent,
                y = value)) +
   geom_point(alpha=0.6,
              aes(shape = interventionId)) +
   geom_smooth(method = 'lm',color = "#bd647d") +
-  ggpubr::stat_cor(size = 2.75) +
+  ggpubr::stat_cor(cor_label, size = 2.75) + # cor_label: see setup
     labs(x = labx,
          y = laby) +
   theme_bw() +
@@ -203,19 +242,24 @@ immage <- df |>
 ```
 
 ```{r print.immage}
-cairo_pdf(here("out/pdf/4b.pdf"),
+cairo_pdf(here("out/pdf/fig4/4b.pdf"),
           width = 5.5, height = 3)
 print(immage)
 dev.off()
 ```
 
 ```{r sourcedata.immage.age}
-immage$data |> dplyr::select(rowname, value, visitId, interventionId) |> 
+# x axis: age at baseline (rounded to whole years); shape: intervention arm
+# (one M2 sample without ImmuneAge is not plotted and not included)
+immage$data |>
+  dplyr::filter(!is.na(value)) |>
+  dplyr::mutate(age_at_baseline = round(age_at_consent)) |>
+  dplyr::select(ImmuneAge = value, age_at_baseline, visitId, interventionId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/4b.txt')
+              file = here::here("srcdata/4b.txt"))
 ```
 
-### c) Changes of ImmuneAge
+### c) ΔImmuneAge by compliance
 
 ```{r delta.immage}
 load(here("data/data_baseline_change.Rdata"))
@@ -237,27 +281,27 @@ immage_change <- paired_longitudinal_compliance(df,
 ```
 
 ```{r print.delta.immage}
-cairo_pdf(here("out/pdf/4c.pdf"),
+cairo_pdf(here("out/pdf/fig4/4c.pdf"),
           width = 4, height = 2.5)
 print(immage_change)
 dev.off()
 ```
 
 ```{r sourcedata.immage.change}
-immage_change$data |> dplyr::select(rowname, value, visitId, subjectId, compliance)|>
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> 
-  dplyr::arrange(id) |> 
+# complete cases (n = 95: 65 high, 20 medium, 10 low compliance); id links the paired lines
+immage_change$data |>
+  dplyr::mutate(id = anon_ids(subjectId, "4c")) |>
+  dplyr::select(delta_ImmuneAge = value, visitId, compliance, id) |>
+  dplyr::arrange(id, visitId) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/4c.txt')
+              file = here::here("srcdata/4c.txt"))
 ```
 
-
-### d) Metabolites overview
+### d) Metabolite classes
 
 ```{r, metab.overview}
-tmp <- rbind(cbind(ref_saliva, sample = 'saliva'),
-             cbind(ref_urine, sample = 'urine'))
+tmp <- rbind(cbind(ref_saliva, sample = 'Saliva'),
+             cbind(ref_urine, sample = 'Urine'))
 
 classes <- unique(tmp$Super.class)
 cols_classes <- colorRampPalette(cols[c(1, 2, 3, 5, 4, 6, 7, 8)])(length(classes))
@@ -285,19 +329,21 @@ names(colsMetab) <- names(table(tmp$Super.class))
 ```
 
 ```{r print.metab.overview}
-cairo_pdf(here("out/pdf/4d.pdf"),
+cairo_pdf(here("out/pdf/fig4/4d.pdf"),
           width = 4, height = 3.25)
 print(m)
 dev.off()
 ```
 
 ```{r sourcedata.metab.overview}
-m$data |> 
+m$data |>
+  dplyr::ungroup() |>
+  dplyr::select(specimen = sample, class = Super.class, n, freq) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/4d.txt')
+              file = here::here("srcdata/4d.txt"))
 ```
 
-### e) Saliva heatmap (Wilcoxon tests)
+### e) Saliva metabolome heatmap (Wilcoxon tests)
 
 ```{r saliva.heatmap}
 labels <- ref_saliva |> 
@@ -325,22 +371,24 @@ saliva_heatmap <- plot_heatmap_Metab(timenorm, relabel = labels,
                    cluster = 'default',
                    change_baseline = T,
                    padj = F) # already FDR corrected
+names(saliva_heatmap@left_annotation) <- "Class" # display name of the metabolite class annotation
 ```
 
 ```{r print.saliva.heatmap}
-cairo_pdf(here("out/pdf/4e.pdf"),
+cairo_pdf(here("out/pdf/fig4/4e.pdf"),
           width = 4.9, height = 5.75)
 print(saliva_heatmap)
 dev.off()
 ```
 
 ```{r sourcedata.saliva.heatmap}
-cbind(saliva_heatmap@row_names_param$labels, saliva_heatmap@matrix) |> 
+# change from baseline (%) per visit, FDR stars (Wilcoxon tests) and metabolite class; heatmap_source(): see setup
+heatmap_source(saliva_heatmap, label = "metabolite", group = "assay2", group_name = "class") |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/4e.txt')
+              file = here::here("srcdata/4e.txt"))
 ```
 
-### f) Urine heatmap (Linear mixed effects models)
+### f) Urine metabolome heatmap (linear mixed models)
 
 ```{r urine.heatmap}
 labels <- ref_urine |> 
@@ -382,22 +430,28 @@ urine_heatmap <- plot_lmm_heatmap_v4(time,
                                                                "Organoheterocyclic compounds" = "#7A3B9D",
                                                                "Polyketides" = "#5F70A8")),
                     cluster = T)
+names(urine_heatmap@left_annotation) <- "Class" # metabolite class (was 'assay'); matches panel e
 ```
 
 ```{r print.urine.heatmap}
-cairo_pdf(here("out/pdf/4f.pdf"),
+cairo_pdf(here("out/pdf/fig4/4f.pdf"),
           width = 5.25, height = 4.5)
 print(urine_heatmap)
 dev.off()
 ```
 
 ```{r sourcedata.urine.heatmap}
-cbind(urine_heatmap@row_names_param$labels, urine_heatmap@matrix) |> 
+# LMM estimates (time: Model 1; x high compliance: Model 2), stars and metabolite class; heatmap_source(): see setup
+heatmap_source(urine_heatmap, label = "metabolite", group = "assay", group_name = "class") |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/4f.txt')
+              file = here::here("srcdata/4f.txt"))
 ```
 
-## Enrichment analysis for saliva metabolites
+### g) Metabolite set enrichment
+
+Over-representation analysis with MetaboAnalystR (SMPDB pathways) of metabolites changing over time in
+saliva (Wilcoxon tests) and urine (Model 1), and of urine metabolites modulated by compliance (Model 2).
+MetaboAnalystR downloads its libraries into the working directory.
 
 ```{r enrich.saliva}
 library(MetaboAnalystR)
@@ -455,7 +509,7 @@ p_saliva <- as.data.frame(mSet_smpdb$analSet$ora.mat) |>
   dplyr::arrange(enrichment.ratio) |> 
   tibble::rownames_to_column('path') |> 
   dplyr::mutate(path = factor(path),
-                group = 'saliva metabolome (time)')
+                group = 'Saliva metabolome (time)')
 
 
 # plot <- p |> ggplot(aes(x = enrichment.ratio,
@@ -472,7 +526,7 @@ p_saliva <- as.data.frame(mSet_smpdb$analSet$ora.mat) |>
 #   theme(panel.grid = element_blank())
 ```
 
-## Enrichment analysis for urine metabolites
+Urine metabolites (time and compliance), then combined plot:
 
 ```{r enrich.urine}
 labels <- ref_urine |> 
@@ -546,7 +600,7 @@ p_urine_all <- as.data.frame(mSet_smpdb$analSet$ora.mat) |>
   dplyr::arrange(enrichment.ratio) |> 
   tibble::rownames_to_column('path') |> 
   dplyr::mutate(path = factor(path),
-                group = 'urine metabolome (time)')
+                group = 'Urine metabolome (time)')
 
 
 # plot2 <- p |> ggplot(aes(x = enrichment.ratio,
@@ -624,12 +678,12 @@ p_urine_comp <- as.data.frame(mSet_smpdb$analSet$ora.mat) |>
   dplyr::arrange(enrichment.ratio) |> 
   tibble::rownames_to_column('path') |> 
   dplyr::mutate(path = factor(path),
-                group = 'urine metabolome (compliance)')
+                group = 'Urine metabolome (compliance)')
 
 p <- rbind(p_saliva, p_urine_all, p_urine_comp) |> 
-  dplyr::mutate(group = factor(group, levels = c("saliva metabolome (time)",
-                                                 "urine metabolome (time)",
-                                                 "urine metabolome (compliance)")))
+  dplyr::mutate(group = factor(group, levels = c("Saliva metabolome (time)",
+                                                 "Urine metabolome (time)",
+                                                 "Urine metabolome (compliance)")))
 
 plot_enrichment <- p |> ggplot(aes(x = enrichment.ratio,
                 y = forcats::fct_reorder(path, enrichment.ratio),
@@ -649,14 +703,21 @@ plot_enrichment <- p |> ggplot(aes(x = enrichment.ratio,
 ```
 
 ```{r print.enrichment}
-pdf("out/pdf/4h.pdf", width = 5.95, height = 3.25)
+pdf(here("out/pdf/fig4/4g.pdf"), width = 5.95, height = 3.25)
 print(plot_enrichment)
 dev.off()
 ```
 
-## Supplementary Figure 8
+```{r sourcedata.enrichment}
+p |>
+  dplyr::select(group, path, total, expected, hits, `Raw p`, `Holm p`, FDR, enrichment.ratio) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/4g.txt"))
+```
 
-### a) immune data PCA: scree diagram
+## Supplementary Figure S8
+
+### a) PCA scree plot (immune cells)
 
 First, we can look at the overall variance of immune samples and compose a biplot. We initially get the relevant data + features, pivot them wide and perform a PCA.
 
@@ -673,7 +734,7 @@ pc <- pca(data, experiment, features, relabel = relabel, complete = T,ncontrib =
 ```
 
 ```{r print.scree}
-cairo_pdf(here("out/pdf/s8a.pdf"),
+cairo_pdf(here("out/pdf/s8/s8a.pdf"),
           width = 1.5, height = 2.5)
 print(pc$scree)
 dev.off()
@@ -681,51 +742,60 @@ dev.off()
 
 
 ```{r sourcedata.scree.ic}
-pc$scree$data |> 
-  as.data.frame() |> 
-  tibble::rownames_to_column('PC') |> 
+pc$scree$data |>
+  as.data.frame() |>
+  tibble::rownames_to_column('PC') |>
   dplyr::select(PC, `percentage of variance`)|> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s8a.txt')
+                   file = here::here('srcdata/s8a.txt'))
 
 ```
 
-### b) PCA biplot (PCs 1/2)
+### b) PCA biplot (PC1/PC2)
 
 ```{r print.pca.biplot, eval = F}
-cairo_pdf(here("out/pdf/s8b.pdf"),
+cairo_pdf(here("out/pdf/s8/s8b.pdf"),
           width = 3, height = 2.75)
 print(pc$biplot)
 dev.off()
 ```
 
 ```{r sourcedata.pcbiplot}
-out <- pc$biplot$data |> 
-  as.data.frame() |> 
-  dplyr::mutate(subjectId = substr(name, 1, 4)) |> 
-  dplyr::select(subjectId, Col., x, y) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId)
+# sample scores (points; id links the visits of one participant)
+pc$biplot$data |>
+  as.data.frame() |>
+  dplyr::mutate(subjectId = substr(name, 1, 4)) |>
+  dplyr::mutate(id = anon_ids(subjectId, "s8b")) |>
+  dplyr::select(id, visitId = Col., PC1 = x, PC2 = y) |>
+  dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s8b.scores.txt'))
 
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s8b.txt')
+# the six top-contributing populations (arrows; end points in plot coordinates, as drawn by fviz_pca_biplot)
+pc$biplot$layers[[which(sapply(pc$biplot$layers, function(l) inherits(l$geom, "GeomSegment")))[1]]]$data |>
+  as.data.frame() |>
+  dplyr::select(population = name, PC1 = x, PC2 = y) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s8b.loadings.txt'))
 ```
 
-### c) immune PCA Heatmap
+### c) PCA covariate heatmap
 
 ```{r, print.imm.pca.heatmap}
-cairo_pdf(here("out/pdf/e6c.pdf"),
+cairo_pdf(here("out/pdf/s8/s8c.pdf"),
           width = 4, height = 2.5)
 pc$heatmap
 dev.off()
 ```
 
 ```{r sourcedata.pcheatmap}
-cbind(pc$heatmap@matrix, rownames(pc$heatmap@matrix)) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s8c.txt')
+# -log10(P) of covariate associations with PC1-5 (NA = P >= 0.05, blank in the figure)
+data.frame(covariate = rownames(pc$heatmap@matrix), pc$heatmap@matrix, check.names = FALSE) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s8c.txt'))
 
 ```
 
-### d) Immune populations: WB Cell staining - tree + heatmap
+### d) White blood cell staining: tree and heatmap
 
 First we generate the tree:
 
@@ -838,7 +908,7 @@ order <- tree_wb$data |>
 ```
 
 ```{r print.imm.pop.tree}
-cairo_pdf(here("out/pdf/s8d1.pdf"),
+cairo_pdf(here("out/pdf/s8/s8d_1.pdf"),
           width = 5.35, height = 4.5)
 print(tree_wb)
 dev.off()
@@ -881,20 +951,22 @@ wb_heat <- plot_lmm_heatmap_v4(lmm_data_time = time,
 ```
 
 ```{r print.imm.pop.heatmap}
-cairo_pdf(here("out/pdf/s8d2.pdf"),
+cairo_pdf(here("out/pdf/s8/s8d_2.pdf"),
           width = 4.9, height = 4.5)
 print(wb_heat)
 dev.off()
 ```
 
-```{r sourcedat.wb_heat}
-cbind(wb_heat@row_names_param$labels, wb_heat@matrix) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s8d.txt')
+```{r sourcedata.wb_heat}
+# LMM estimates (time: Model 1; x high compliance: Model 2), stars, baseline age correlation; heatmap_source(): see setup
+heatmap_source(wb_heat, label = "population") |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s8d.txt'))
 
 ```
 
 
-### e) T Cell staining
+### e) T cell staining: tree and heatmap
 
 ```{r t.pop.tree}
 load("src/populations_names_annotated.Rdata")
@@ -1003,7 +1075,7 @@ order <- tree_t$data |>
 ```
 
 ```{r print.t.pop.tree}
-cairo_pdf(here("out/pdf/s8e1.pdf"),
+cairo_pdf(here("out/pdf/s8/s8e_1.pdf"),
           width = 5.35, height = 5)
 print(tree_t)
 dev.off()
@@ -1044,7 +1116,7 @@ t_heat <- plot_lmm_heatmap_v4(lmm_data_time = time,
 ```
 
 ```{r print.t.pop.heatmap}
-cairo_pdf(here("out/pdf/e6e2.pdf"),
+cairo_pdf(here("out/pdf/s8/s8e_2.pdf"),
           width = 5, height = 4.75)
 print(t_heat)
 dev.off()
@@ -1052,14 +1124,21 @@ dev.off()
 
 
 ```{r sourcedata.t_heat}
-cbind(t_heat@row_names_param$labels, t_heat@matrix) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s8e.txt')
+# LMM estimates (time: Model 1; x high compliance: Model 2), stars, baseline age correlation; heatmap_source(): see setup
+heatmap_source(t_heat, label = "population") |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s8e.txt'))
 
 ```
 
-## Supplementary Figure 9
+## Supplementary Figure S9
 
-```{r}
+### ImmuneAge out-of-sample prediction
+
+Baseline samples with complete flow cytometry data used to train ImmuneAge (n = 132: 45 I, 52 K and 35 from
+the study's smoking-cessation arm); 10-fold cross-validation (see `ImmuneAge_all.qmd`).
+
+```{r immage.cv}
 load("out/immage_out_cv.Rdata")
 
 tmp <- data.frame(age = out$cv_oof$age,
@@ -1074,7 +1153,7 @@ p <- tmp |>
              y = cv)) +
   geom_point(alpha=0.6) +
   geom_smooth(method = 'lm',color = "#bd647d") +
-  ggpubr::stat_cor(size = 2.75) +
+  ggpubr::stat_cor(cor_label, size = 2.75) + # cor_label: see setup
     labs(x = labx,
          y = laby) +
   theme_bw() +
@@ -1091,24 +1170,28 @@ p <- tmp |>
 
 ```
 
-```{r}
-ggsave(p, file = here("figures-png/figure-s9.png"),
+```{r print.immage.cv}
+ggsave(p, file = here("figures-png/Figure-S9-ImmuneAge.png"),
        dpi = 300,
        width = 3.5, height = 3.5)
 ```
 
-```{r}
-p$data |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s9.txt')
+```{r sourcedata.immage.cv}
+# age at baseline rounded to whole years; ImmuneAge = out-of-fold (cross-validated) prediction
+p$data |>
+  dplyr::mutate(age = round(age)) |>
+  dplyr::select(age, ImmuneAge_cv = cv) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s9.txt'))
 
 ```
 
 
-## Supplementary figure 10
+## Supplementary Figure S10
 
-### a, b) PC Scree for stimulation
+### a) PCA scree plot (T cell stimulation)
 
-```{r}
+```{r pca.stim}
 experiment <- c("Flow cytometry: stimulated T cells", "Flow cytometry: unstimulated T cells")
 features <- c("interventionId", "subjectId", "visitId", "time", "compliance", "comprate", "mpstatrs", "age_at_consent", "bmi_at_consent", "pattern", "smoking_ever", "etohu_curr", "diet", "preg_ever", "intactcurr")
 
@@ -1131,48 +1214,41 @@ pc <- pca(data, experiment, features, relabel = relabel, complete = T,ncontrib =
 ```
 
 ```{r print.scree.stim}
-cairo_pdf(here("out/pdf/s10a.pdf"),
+cairo_pdf(here("out/pdf/s10/s10a.pdf"),
           width = 1.5, height = 2.5)
 print(pc$scree)
 dev.off()
 ```
 
 ```{r sourcedata.stim.scree}
-pc$scree$data |> 
-  as.data.frame() |> 
-  tibble::rownames_to_column('PC') |> 
+pc$scree$data |>
+  as.data.frame() |>
+  tibble::rownames_to_column('PC') |>
   dplyr::select(PC, `percentage of variance`)|> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s10a.txt')
+                   file = here::here('srcdata/s10a.txt'))
 
 ```
 
-<!-- ### b) PCA biplot (PCs 1/2) -->
-
-<!-- ```{r print.pca.biplot.stim, eval = F} -->
-<!-- cairo_pdf(here("out/pdf/e7b.pdf"), -->
-<!--           width = 3, height = 3.5) -->
-<!-- print(pc$biplot) -->
-<!-- dev.off() -->
-<!-- ``` -->
-
-### c) immune PCA Heatmap
+### b) PCA covariate heatmap
 
 ```{r, print.imm.pca.heatmap.stim}
-cairo_pdf(here("out/pdf/s10b.pdf"),
+cairo_pdf(here("out/pdf/s10/s10b.pdf"),
           width = 4, height = 2.5)
 pc$heatmap
 dev.off()
 ```
 
-```{r}
-cbind(rownames(pc$heatmap@matrix), pc$heatmap@matrix) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s10b.txt')
+```{r sourcedata.stim.pcheatmap}
+# -log10(P) of covariate associations with PC1-5 (NA = P >= 0.05, blank in the figure)
+data.frame(covariate = rownames(pc$heatmap@matrix), pc$heatmap@matrix, check.names = FALSE) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s10b.txt'))
 
 ```
 
-### d) heatmap of changes
+### c) Heatmap of changes (stimulated and unstimulated T cells)
 
-```{r}
+```{r stim.heatmap}
 # formatting pop names
 load("src/populations_names_annotated.Rdata")
 
@@ -1203,25 +1279,29 @@ out <- plot_lmm_heatmap_v4(lmm_data_time = time,
                                                    "Unstimulated T cells" = "#832c9b")),
                                cluster = F,
                                pval_permutation_filter = TRUE)
+names(out@left_annotation) <- "Assay"
 ```
 
 
 ```{r, print.imm.heatmap.stim}
-cairo_pdf(here("out/pdf/s10c.pdf"),
+cairo_pdf(here("out/pdf/s10/s10c.pdf"),
           width = 6, height = 4.5)
 out
 dev.off()
 ```
 
-```{r sourcedat.tstim}
-cbind(out@row_names_param$labels, out@matrix) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s10c.txt')
+```{r sourcedata.tstim}
+# LMM estimates (time: Model 1; x high compliance: Model 2), stars, baseline age correlation and
+# assay (stimulated / unstimulated T cells: the same populations appear twice); heatmap_source(): see setup
+heatmap_source(out, label = "population", group = "assay", group_name = "assay") |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s10c.txt'))
 
 ```
 
-### e-f) IL-17/TNF
+### d–e) TNF- and IL-17A-producing T cells vs ImmuneAge
 
-```{r}
+```{r tnf.il17}
 experiment <- c("Flow cytometry: stimulated T cells", "Flow cytometry: unstimulated T cells", "Immune age: general")
 load(here("data/data_raw.Rdata"))
 
@@ -1237,7 +1317,7 @@ tnf <- df |>
   labs(x = 'ImmuneAge',
        y = 'TNF producing cytotoxic T cells') +
   theme_bw() +
-  ggpubr::stat_cor(method = 'spearman')
+  ggpubr::stat_cor(cor_label, method = 'spearman') # cor_label: see setup
 
 
 
@@ -1250,37 +1330,42 @@ il17 <- df |>
   labs(x = 'ImmuneAge',
        y = 'IL-17A producing cytotoxic T cells') +
   theme_bw() +
-  ggpubr::stat_cor(method = 'spearman')
+  ggpubr::stat_cor(cor_label, method = 'spearman') # cor_label: see setup
 
 ```
 
-```{r}
-cairo_pdf(here("out/pdf/e7e.pdf"),
+```{r print.tnf.il17}
+cairo_pdf(here("out/pdf/s10/s10d.pdf"),
           width = 9, height = 3)
 tnf
 dev.off()
 
-cairo_pdf(here("out/pdf/e7f.pdf"),
+cairo_pdf(here("out/pdf/s10/s10e.pdf"),
           width = 9, height = 3)
 il17
 dev.off()
 ```
 
 ```{r sourcedata.tnf.il17}
+# plotted samples only (both values present); all study arms, as in the figure
 tnf$data |> dplyr::select(Flow.cytometry..stimulated.T.cells_lymphocytes_single_cells_live_t_cells_cd8_t_cells_tnf, Immune.age..general_ImmAge_gen, visitId) |> 
   dplyr::rename(TNFa = Flow.cytometry..stimulated.T.cells_lymphocytes_single_cells_live_t_cells_cd8_t_cells_tnf,
-                ImmuneAge = Immune.age..general_ImmAge_gen) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s10d.txt')
+                ImmuneAge = Immune.age..general_ImmAge_gen) |>
+  dplyr::filter(!is.na(TNFa) & !is.na(ImmuneAge)) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s10d.txt'))
 
 il17$data |> dplyr::select(Flow.cytometry..stimulated.T.cells_lymphocytes_single_cells_live_t_cells_cd4_t_cells_il17a, Immune.age..general_ImmAge_gen, visitId) |> 
   dplyr::rename(IL17 = Flow.cytometry..stimulated.T.cells_lymphocytes_single_cells_live_t_cells_cd4_t_cells_il17a,
-                ImmuneAge = Immune.age..general_ImmAge_gen) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s10e.txt')
+                ImmuneAge = Immune.age..general_ImmAge_gen) |>
+  dplyr::filter(!is.na(IL17) & !is.na(ImmuneAge)) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s10e.txt'))
 ```
 
-## Supplementary Figure 11
+## Supplementary Figure S11
 
-### Saliva: PCA
+### a) Saliva metabolome: PCA scree plot
 
 ```{r saliva.scree}
 experiment <- c("Saliva nuclear magnetic resonance: normalized")
@@ -1301,7 +1386,40 @@ relabel <- ref_saliva |>
 pc_saliva <- pca(data, experiment, features, complete = T, relabel = relabel)
 ```
 
-### Urine: PCA
+```{r print.saliva.scree}
+cairo_pdf(here("out/pdf/s11/s11a.pdf"),
+          width = 1.5, height = 3)
+pc_saliva$scree
+dev.off()
+```
+
+
+```{r sourcedata.pcsaliva.scree}
+pc_saliva$scree$data |> 
+  as.data.frame() |> 
+  tibble::rownames_to_column('PC') |> 
+  dplyr::select(PC, `percentage of variance`)|> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s11a.txt'))
+```
+
+### b) Saliva metabolome: PCA covariate heatmap
+
+```{r print.saliva.pca.heatmap}
+cairo_pdf(here("out/pdf/s11/s11b.pdf"),
+          width = 4, height = 3)
+pc_saliva$heatmap
+dev.off()
+```
+
+```{r sourcedata.saliva.pca.heatmap}
+# -log10(P) of covariate associations with PC1-5 (NA = P >= 0.05, blank in the figure)
+data.frame(covariate = rownames(pc_saliva$heatmap@matrix), pc_saliva$heatmap@matrix, check.names = FALSE) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s11b.txt'))
+
+```
+
+### c) Urine metabolome: PCA scree plot
 
 ```{r urine.scree}
 experiment <- c("Urine nuclear magnetic resonance: normalized")
@@ -1319,39 +1437,8 @@ relabel <- ref_urine |>
 pc_urine <- pca(data, experiment, features, complete = T, relabel = relabel)
 ```
 
-```{r print.saliva.scree}
-cairo_pdf(here("out/pdf/s11a.pdf"),
-          width = 1.5, height = 3)
-pc_saliva$scree
-dev.off()
-```
-
-
-```{r sourcedata.pcsaliva.scree}
-pc_saliva$scree$data |> 
-  as.data.frame() |> 
-  tibble::rownames_to_column('PC') |> 
-  dplyr::select(PC, `percentage of variance`)|> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s11a.txt')
-```
-
-### b) Saliva: PCA - Heatmap
-
-```{r print.saliva.pca.heatmap}
-cairo_pdf(here("out/pdf/s11b.pdf"),
-          width = 4, height = 3)
-pc_saliva$heatmap
-dev.off()
-```
-
-```{r sourcedata.saliva.heatmap}
-cbind(rownames(pc_saliva$heatmap@matrix), pc_saliva$heatmap@matrix) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s11b.txt')
-
-```
-
 ```{r print.urine.scree}
-cairo_pdf(here("out/pdf/s11c.pdf"),
+cairo_pdf(here("out/pdf/s11/s11c.pdf"),
           width = 1.5, height = 3)
 pc_urine$scree
 dev.off()
@@ -1362,22 +1449,34 @@ pc_urine$scree$data |>
   as.data.frame() |> 
   tibble::rownames_to_column('PC') |> 
   dplyr::select(PC, `percentage of variance`)|> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s11c.txt')
+                   file = here::here('srcdata/s11c.txt'))
 ```
 
-### d) Urine: PCA - Heatmap
+### d) Urine metabolome: PCA covariate heatmap
 
 ```{r print.urine.pca.heatmap}
-cairo_pdf(here("out/pdf/s11d.pdf"),
+cairo_pdf(here("out/pdf/s11/s11d.pdf"),
           width = 4, height = 3)
 pc_urine$heatmap
 dev.off()
 ```
 
-```{r sourcedata.urine.heatmap}
-cbind(rownames(pc_urine$heatmap@matrix), pc_urine$heatmap@matrix) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s11d.txt')
+```{r sourcedata.urine.pca.heatmap}
+# -log10(P) of covariate associations with PC1-5 (NA = P >= 0.05, blank in the figure)
+data.frame(covariate = rownames(pc_urine$heatmap@matrix), pc_urine$heatmap@matrix, check.names = FALSE) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s11d.txt'))
 
 ```
 
-:::
+# Other analyses (not in the figures)
+
+PCA biplot of stimulated/unstimulated T cells (not shown in Supplementary Fig. S10; needs `pc` from
+Supplementary Fig. S10a; kept commented out as before):
+
+<!-- ```{r print.pca.biplot.stim, eval = F} -->
+<!-- cairo_pdf(here("out/pdf/e7b.pdf"), -->
+<!--           width = 3, height = 3.5) -->
+<!-- print(pc$biplot) -->
+<!-- dev.off() -->
+<!-- ``` -->

@@ -60,7 +60,7 @@ pc_microbiomes <- function(df_raw_wide,features,vegan_trans, n_pc, sampletype, l
     theme(aspect.ratio = 1) +
     #guides(fill = element_blank()) +
     guides(fill = "none") +
-    scale_colour_manual(name = 'month',
+    scale_colour_manual(name = 'Visit',
                         values = cols[c(2, 1, 4, 5)],
                         aesthetics = c('fill', 'colour')) +
     labs(x = lab_pc1,y = lab_pc2) 
@@ -100,9 +100,9 @@ pc_microbiomes <- function(df_raw_wide,features,vegan_trans, n_pc, sampletype, l
   map <- apply(map, 2, function(t) ifelse(t < 0.05, t, NA))
   map <- map[,1:n_pc]
   
-  labs = c('interventionId', 'subjectId', 'visitId', 'compliance rate',
-           'menopausal status', 'age (at consent)', 'BMI (at consent)', 
-           'smoking (ever)', 'current alcohol units/wk', 'dietary pattern', 'pregnancy (ever)')
+  labs = c('Intervention group', 'Participant', 'Visit', 'Compliance',
+           'Menopausal status', 'Age (at consent)', 'BMI (at consent)', 
+           'Smoking (ever)', 'Current alcohol units/wk', 'Dietary pattern', 'Pregnancy (ever)')
   
   plotList[[3]] <- Heatmap(-log10(map),
                            row_labels = labs,
@@ -123,8 +123,10 @@ pc_microbiomes <- function(df_raw_wide,features,vegan_trans, n_pc, sampletype, l
                            top_annotation = HeatmapAnnotation(grp = anno_block(gp = gpar(fill = label_col,lwd = 0.5),
                                                                                labels = sampletype,
                                                                                labels_gp = gpar(col = "white",
-                                                                                                fontsize = 10,
-                                                                                                fontface = "bold")))
+                                                                                                fontsize = ifelse(grepl("\n", sampletype), 8, 10),
+                                                                                                fontface = "bold"),
+                                                                               # taller block for multi-line labels, e.g. "Oral\nmicrobiome\n(saliva)"
+                                                                               height = unit(3.6 * lengths(strsplit(sampletype, "\n")) + 1.5, "mm")))
                            )
   
   # PERMANOVA

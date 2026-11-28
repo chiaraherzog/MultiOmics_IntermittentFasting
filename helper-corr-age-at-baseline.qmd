@@ -1,5 +1,5 @@
 ---
-title: "corr ~ age at baseline"
+title: "Correlation of all features with age at baseline"
 format:
   html:
     toc: true
@@ -13,7 +13,7 @@ knitr::opts_chunk$set(echo = T, message = F, warning = F, eval = F)
 ```
 
 
-```{r libs, eval = T}
+```{r libs, eval = F}
 library(dplyr)
 library(ggplot2)
 here::i_am("helper-corr-age-at-baseline.qmd")
@@ -51,7 +51,7 @@ save(corr, file = "out/corrAgeBaseline.R")
 
 # Visualise histogram of p values for correlation with age
 
-```{r plot.cor, fig.width = 10, fig.height = 12, eval = T}
+```{r plot.cor, fig.width = 10, fig.height = 12, eval = F}
 load("out/corrAgeBaseline.R")
 corr |> 
   dplyr::mutate(assay = stringr::str_wrap(stringr::str_split(rowname, "_", simplify = T)[,1], width = 20)) |> 

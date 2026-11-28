@@ -1,5 +1,5 @@
 ---
-title: "Microbiome data (F5, S12, 13)"
+title: "Microbiome (Fig. 5, Supplementary Figs. S12–S13)"
 format:
   html:
     toc: true
@@ -8,23 +8,21 @@ format:
     code-tools: true
 ---
 
-::: {.panel-tabset}
-
 # Figures
 
 ::: {.panel-tabset}
 
-## Main Figure 5
+## Figure 5
 
-![](figures-png/figure5-microbiome_revised.png)
+![](figures-png/Figure-5-Microbiome.png)
 
-## Supplementary Figure 11
+## Supplementary Figure S12
 
-![](figures-png/e9_microbiome.png)
+![](figures-png/Figure-S12-Microbiome.png)
 
-## Supplementary Figure 12
+## Supplementary Figure S13
 
-![](figures-png/e10_microbiome.png)
+![](figures-png/Figure-S13-Microbiome-changes.png)
 
 :::
 
@@ -34,6 +32,7 @@ format:
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = F, message = F, warning = F, eval = F)
+here::i_am("fig5-micro.qmd")
 ```
 
 ```{r libs}
@@ -66,6 +65,7 @@ suppressWarnings(suppressMessages({
   library(rcartocolor)
   library(openxlsx)
   library(phyloseq)
+  library(here)
   }))
 ```
 
@@ -93,10 +93,562 @@ source("src/plot_lmm_heatmap_fragmented_v3_microbiome.R")
 source("src/scan_selection_microbfunc_heatmap_v2.R")
 source("src/scan_selection_microbfunc_heatmap_v3.R")
 source("src/mean_rel_abund_visit.R")
+source(here::here("src/anonymise_ids.R")) # anon_ids() for the source data files
+
+### source data helpers ###----
+# heatmap_stars(ht): significance as drawn in the cells of a heatmap from the LMM heatmap helpers (read from the
+# cell_fun closure). stars: unadjusted P (permutation-robust where the helper filters) * < 0.05, ** < 0.01, *** < 0.001;
+# fdr_below_0.05: star drawn bold (FDR < 0.05)
+heatmap_stars <- function(ht) {
+  tmp <- environment(ht@matrix_param$cell_fun)$tmp
+  pcols <- grep("^p\\.value", colnames(tmp), value = TRUE)
+  stars <- as.data.frame(lapply(tmp[pcols], function(v) gsub("<b>|</b>", "", v)), check.names = FALSE)
+  colnames(stars) <- sub("^p\\.value", "stars", pcols)
+  fdr <- as.data.frame(lapply(tmp[pcols], function(v) grepl("<b>", v, fixed = TRUE)), check.names = FALSE)
+  colnames(fdr) <- sub("^p\\.value", "fdr_below_0.05", pcols)
+  list(tmp = tmp, stars = stars, fdr = fdr)
+}
+# plotted_p(p): the P values drawn on a ggplot by stat_pvalue_manual (paired_longitudinal_compliance)
+plotted_p <- function(p) Filter(function(l) is.data.frame(l$data) && "p_value" %in% names(l$data), p$layers)[[1]]$data
+
+### Figure 5 assembly ###----
+# Each Figure 5 panel chunk also stores how to draw its panel in fig5_panels;
+# the chunk assemble_fig5 (end of the Figure 5 section) puts them together.
+fig5_panels <- list()
+# store_panel(obj, draw): keeps a copy of obj (later chunks reuse p/plot) and returns a function
+# that draws it into the current viewport (no new page)
+store_panel <- function(obj, draw = function(x) print(x, newpage = FALSE)) {
+  force(obj); force(draw)
+  function() draw(obj)
+}
+# a grob that draws a stored panel, so assemble_fig5 can scale it as a grid group
+panel_grob <- function(draw_fun) grid::gTree(draw_fun = draw_fun, cl = "fig5_panel")
+registerS3method("drawDetails", "fig5_panel", function(x, recording) x$draw_fun(),
+                 envir = asNamespace("grid"))
+s12_panels <- list() # same for Supplementary Figures 12 and 13
+s13_panels <- list()
+
+# assemble_figure(): puts stored panels on one page (width x height mm) and writes a PDF and a 600 dpi PNG.
+# layout: one row per panel: x, y = top-left corner (mm from the top-left of the page); w, h = size the panel
+#   is drawn at (in); scale = drawn size relative to that. letters: label, x, y = left end of the baseline (mm).
+# Each panel is drawn at w x h and then scaled as a whole (text included), like placing its PDF in Inkscape.
+assemble_figure <- function(panels, layout, letters, width, height, pdf_file, png_file, letter_size = 12) {
+  stopifnot(all(layout$panel %in% names(panels)))
+  draw_page <- function() {
+    grid::grid.newpage()
+    for (i in seq_len(nrow(layout))) {
+      l <- layout[i, ]
+      nm <- paste0("panel_", l$panel)
+      # define the panel as a group at its own size, inside the page (groups are clipped to the page) ...
+      grid::pushViewport(grid::viewport(x = 0, y = 0, just = c("left", "bottom"),
+                                        width = grid::unit(l$w, "in"), height = grid::unit(l$h, "in")))
+      grid::grid.define(panel_grob(panels[[l$panel]]), name = nm, coords = FALSE) # coords: not needed, and not computable for panel_grob
+      grid::popViewport()
+      # ... and draw it in a viewport scaled by l$scale: grid.use scales and moves it from one viewport to the
+      # other, matching their justification points, so both are justified bottom-left
+      grid::pushViewport(grid::viewport(x = grid::unit(l$x, "mm"),
+                                        y = grid::unit(height - l$y - l$h * 25.4 * l$scale, "mm"),
+                                        just = c("left", "bottom"),
+                                        width = grid::unit(l$w * l$scale, "in"), height = grid::unit(l$h * l$scale, "in")))
+      grid::grid.use(nm)
+      grid::popViewport()
+    }
+    grid::grid.text(letters$label, x = grid::unit(letters$x, "mm"), y = grid::unit(height - letters$y, "mm"),
+                    just = c("left", "bottom"), gp = grid::gpar(fontsize = letter_size, fontface = "bold"))
+  }
+  grDevices::cairo_pdf(pdf_file, width = width / 25.4, height = height / 25.4)
+  draw_page()
+  grDevices::dev.off()
+  grDevices::png(png_file, width = width, height = height, units = "mm", res = 600, type = "cairo")
+  draw_page()
+  grDevices::dev.off()
+  invisible(NULL)
+}
 
 ```
 
-# Curation taxonomic assignments
+Count tables and metadata used by most panels (moved here from the S12 code so that every section can run on its own):
+
+```{r count_tables}
+
+# prepare ASVtables (needed for full taxonomy, count data) and covariates
+# spurious ASVs removed
+# only complete cases M0-M6 kept
+
+vars <- read.table("src/clinical_variables.csv", header = T, sep = ',') |> dplyr::pull(x) # select clinical variables of interest
+features <- c("interventionId", "subjectId", "visitId", "time", "compliance", "comprate", "mpstatrs", "age_at_consent", "bmi_at_consent", "pattern", "smoking_ever", "etohu_curr", "diet", "preg_ever", "intactcurr")
+load("data/data_raw.Rdata")
+metadat <- colData(data) %>%
+  as.data.frame() %>%
+  select(all_of(features)) %>%
+  rownames_to_column(var="sampleId")
+
+ASVtable_saliva <- readRDS("~/Dropbox/tg-data-prep/prep-scripts/11-preprocessed/2-microbiome/6-study-arm-subsets/if1/0-output/ASVtable_saliva_IK.Rds")
+pheno_saliva <- metadat %>%
+  mutate(sampleId = paste0(sampleId,"SM")) %>%
+  filter(sampleId %in% colnames(ASVtable_saliva)[str_detect(colnames(ASVtable_saliva), "SM")]) %>%
+  droplevels()
+
+ASVtable_stool <- readRDS("~/Dropbox/tg-data-prep/prep-scripts/11-preprocessed/2-microbiome/6-study-arm-subsets/if1/0-output/ASVtable_stool_IK.Rds")
+pheno_stool <- metadat %>%
+  mutate(sampleId = paste0(sampleId,"FM")) %>%
+  filter(sampleId %in% colnames(ASVtable_stool)[str_detect(colnames(ASVtable_stool), "FM")]) %>%
+  droplevels()
+
+```
+
+## Figure 5
+
+Figure 5 is assembled in code (chunk `assemble_fig5` at the end of this section); each panel chunk writes its panel PDF to `out/pdf/fig5/` and stores the panel for the assembly.
+
+### a) PCA of oral and gut microbiome families
+
+* PCA of Hellinger-transformed family relative abundances (`src/pc_microbiomes.R`), arms I and K, M0–M6; arrows: the three families contributing most
+* The PERMANOVA (`out1[[4]]`, `out2[[4]]`; output copied into the chunk) is reported in the text, not plotted
+
+```{r pca.families}
+
+# Load data in raw format for PCA
+load("data/data_raw.Rdata")
+features <- c("interventionId", "subjectId", "visitId", "compliance", "mpstatrs", "age_at_consent", "bmi_at_consent", "smoking_ever", "etohu_curr", "diet", "preg_ever")
+
+# saliva
+exp <- c("Saliva microbiome: families")
+df_raw_wide <- as.data.frame(wideFormat(data[,,exp],
+                                   colData = features)) |>
+  dplyr::filter(interventionId!='S' & !visitId %in% c("M12", "M18"))
+colnames(df_raw_wide) <- gsub("Saliva.microbiome..families_", "", colnames(df_raw_wide))
+
+
+out1 <- pc_microbiomes(df_raw_wide,features,"hellinger",3,"Oral\nmicrobiome\n(saliva)",cols[2])
+
+vegan_trans <- "hellinger"
+n_pc <-3
+sampletype <- "Saliva"
+label_col <- cols[2]
+
+# stool
+exp <- c("Stool microbiome: families")
+df_raw_wide <- as.data.frame(wideFormat(data[,,exp],
+                                   colData = features)) |>
+  dplyr::filter(interventionId!='S' & !visitId %in% c("M12", "M18"))
+colnames(df_raw_wide) <- gsub("Stool.microbiome..families_", "", colnames(df_raw_wide))
+
+
+out2 <- pc_microbiomes(df_raw_wide,features,"hellinger",3,"Gut\nmicrobiome\n(stool)","#964B00")
+
+p <- out1[[2]] + ggtitle("Oral microbiome (saliva)") + out2[[2]] + ggtitle("Gut microbiome (stool)") + plot_layout(guides = "collect")
+
+p
+
+# PERMANOVA
+# > out1[[4]]
+# Permutation test for adonis under reduced model
+# Marginal effects of terms
+# Blocks:  strata
+# Permutation: free
+# Number of permutations: 999
+#
+# vegan::adonis2(formula = dat ~ interventionId + visitId + compliance + mpstatrs + age_at_consent + bmi_at_consent + smoking_ever + etohu_curr + diet + preg_ever, data = meta_dat, permutations = 999, method = "euclidean", by = "margin", strata = meta_dat$subjectId)
+#                 Df SumOfSqs      R2      F Pr(>F)
+# interventionId   1    0.097 0.00294 1.3352  0.747
+# visitId          3    0.676 0.02049 3.1047  0.001 ***
+# compliance       2    0.326 0.00988 2.2464  1.000
+# mpstatrs         1    0.437 0.01326 6.0277  0.001 ***
+# age_at_consent   1    0.107 0.00324 1.4710  0.001 ***
+# bmi_at_consent   1    0.144 0.00435 1.9788  0.115
+# smoking_ever     2    0.349 0.01059 2.4077  0.001 ***
+# etohu_curr       6    0.730 0.02211 1.6755  0.001 ***
+# diet             2    0.239 0.00724 1.6461  0.002 **
+# preg_ever        2    0.321 0.00972 2.2093  0.001 ***
+# Residual       401   29.102 0.88211
+# Total          423   32.991 1.00000
+# ---
+# Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+# > out2[[4]]
+# Permutation test for adonis under reduced model
+# Marginal effects of terms
+# Blocks:  strata
+# Permutation: free
+# Number of permutations: 999
+#
+# vegan::adonis2(formula = dat ~ interventionId + visitId + compliance + mpstatrs + age_at_consent + bmi_at_consent + smoking_ever + etohu_curr + diet + preg_ever, data = meta_dat, permutations = 999, method = "euclidean", by = "margin", strata = meta_dat$subjectId)
+#                 Df SumOfSqs      R2      F Pr(>F)
+# interventionId   1    0.451 0.00550 2.3919  0.065 .
+# visitId          3    0.481 0.00586 0.8495  0.104
+# compliance       2    0.832 0.01013 2.2048  0.599
+# mpstatrs         1    0.306 0.00373 1.6236  0.157
+# age_at_consent   1    0.268 0.00326 1.4208  0.959
+# bmi_at_consent   1    0.776 0.00945 4.1139  0.490
+# smoking_ever     2    0.847 0.01032 2.2459  0.947
+# etohu_curr       6    2.278 0.02775 2.0132  0.112
+# diet             2    0.534 0.00651 1.4164  0.095 .
+# preg_ever        2    0.420 0.00512 1.1139  0.840
+# Residual       395   74.506 0.90759
+# Total          417   82.092 1.00000
+# ---
+# Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+```
+
+```{r fig5a, eval = F}
+
+cairo_pdf(here::here("out/pdf/fig5/5a.pdf"), width = 7, height = 3.5)
+print(p)
+dev.off()
+fig5_panels$a <- store_panel(p) # for assemble_fig5
+
+
+```
+
+```{r sourcedata.5a}
+# sample scores (points) and the three family loadings drawn as arrows, per microbiome
+pca_src <- function(g, microbiome) {
+  arrows <- Filter(function(l) inherits(l$geom, "GeomSegment"), g$layers)[[1]]$data
+  dplyr::bind_rows(
+    data.frame(microbiome = microbiome, point = "sample", visitId = as.character(g$data$Groups), family = NA,
+               PC1 = g$data$x, PC2 = g$data$y),
+    data.frame(microbiome = microbiome, point = "loading (arrow)", visitId = NA, family = arrows$name,
+               PC1 = arrows$x, PC2 = arrows$y))
+}
+rbind(pca_src(out1[[2]], "Oral microbiome (saliva)"),
+      pca_src(out2[[2]], "Gut microbiome (stool)")) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here("srcdata/5a.txt"))
+```
+
+### b) Association of principal components with covariates
+
+```{r }
+
+p <- out1[[3]] + out2[[3]]
+
+p
+```
+
+
+```{r fig5b, eval=F}
+cairo_pdf(here::here("out/pdf/fig5/5b.pdf"), width = 4.25, height = 3.25)
+print(p)
+dev.off()
+fig5_panels$b <- store_panel(p, function(x) draw(x, newpage = FALSE)) # for assemble_fig5
+
+```
+
+```{r sourcedata.5b}
+# -log10(P) of the association of PC1-3 with each covariate (empty cells in the panel: P >= 0.05)
+pc_assoc_src <- function(h) {
+  m <- as.data.frame(h@matrix)
+  colnames(m) <- paste0("neglog10P_", colnames(m))
+  data.frame(covariate = h@row_names_param$labels, m, row.names = NULL)
+}
+pc_assoc_src(out1[[3]]) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/5b.saliva.txt'))
+
+pc_assoc_src(out2[[3]]) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/5b.stool.txt'))
+```
+
+### c) Oral microbiome families: linear mixed models
+
+Linear mixed models used in c, f and g (fitted in the LMM helper page; results in `out/out_lmm_factor.Rdata` and `out/out_lmm_factor_ko.Rdata`):
+
+- lmm models are ran on CLR transformed microbiome ASV features (on reviewer's request) or TSS normalized family features, changes to M0
+- interventionId (and interaction with time) is considered separately with the other omes (on reviewer's request)
+
+- **fragmented model_v3** for ASV and family CLR transfored data: <br>
+    * minimal model: plotted **visitId term** from lmm ~ age + bmi + visitId + (1 | subjectId) -> "time"
+    * basic model: plotted **visitId:compliance** from lmm ~ age + bmi + visitId + compliance + visitId:compliance + (1 | subjectId) -> "high compliance"
+    * correlation of the relative abundance of each feature with age and bmi at baseline (stool), or with buccal_ic at baseline (saliva) is shown as well
+
+- **scan_selection_microbiomefunc_v2** for KO predictions within selected pathways (high compliance only): <br>
+    * Intervention (higher compliance): plotted **visitId term** from lmm ~ age + bmi + visitId + interventionId + visitId:interventionId + (1 | subjectId) -> "time"
+    * Intervention (higher compliance): **visitId:interventionId** from lmm ~ age + bmi + visitId + interventionId + visitId:interventionId + (1 | subjectId) -> "MCT"
+
+
+```{r}
+
+# results lmm
+out_lmm_1 <- get(load("out/out_lmm_factor.Rdata"))
+out_lmm_ko <- get(load("out/out_lmm_factor_ko.Rdata"))
+
+```
+
+Family-level heatmaps (fragmented model_v3; c and f):
+
+* only features with unadjusted p-value < 0.01 for at least one estimate are shown
+* stars indicated significant (observed) p-values that are also lower than p-values generated from random permuations (threshold 0.05)
+* stars are bold when FDR < 0.05 (FDR applied across all terms in the model, per assay, more conservative approach)
+* feature names are bold when FDR <0.05 for an M6 estimate (time or time:compliance interaction)
+<br>
+
+```{r  fig.width = 6, fig.height = 3.5}
+
+dat_relab <- ASVtable_saliva %>%
+  mutate(label = paste0(Phylum,";",Family)) %>%
+  select(Family,label)%>%
+  distinct() %>%
+  dplyr::rename(x=Family)
+
+plot <- plot_lmm_heatmap_frag_v3(exp = "Saliva microbiome: families",
+                      lmm_data_time = out_lmm_1$`Minimal model`,
+                      lmm_data_compliance = out_lmm_1$`Basic model with BMI`,
+                      relabel = dat_relab,
+                      age_cor = F,
+                      bmi_cor = F,
+                      buccal_ic_cor = T,
+                      pval_threshold = 0.01,
+                      cluster = "cluster")
+
+plot
+
+# check model values
+check <- out_lmm_1$'Minimal model' %>% filter(x %in% c("Saliva microbiome: families_Leptotrichiaceae", "Saliva microbiome: families_Absconditabacteriales_unk1", "Saliva microbiome: families_Porphyromonadaceae", "Saliva microbiome: families_Veillonellaceae"))
+
+# check relative abundance
+check <- mean_rel_abund_visit(ASVtable_saliva, pheno_saliva, agg = "Family") %>%
+  dplyr::filter(visitId == "M0") %>%
+  dplyr::filter(tax %in% c("Leptotrichiaceae", "Absconditabacteriales_unk1", "Porphyromonadaceae", "Veillonellaceae"))
+
+
+
+```
+
+```{r fig5c, eval=F}
+
+cairo_pdf(here::here("out/pdf/fig5/5c.pdf"), width = 5.6, height = 3.25)
+# extra left padding: ComplexHeatmap underestimates the width of the bold (gt_render) row labels
+draw(plot, padding = unit(c(2, 14, 2, 2), "mm"))
+dev.off()
+fig5_panels$c <- store_panel(plot, function(x) draw(x, newpage = FALSE, padding = unit(c(2, 14, 2, 2), "mm"))) # for assemble_fig5
+
+```
+
+```{r sourcedata.5c}
+# estimates, stars and bold (FDR < 0.05) as drawn; right annotation: correlation with the buccal immune cell proportion at baseline
+s <- heatmap_stars(plot)
+data.frame(feature = s$tmp$x, s$tmp[grep("^estimate", colnames(s$tmp))], s$stars, s$fdr,
+           buccal_ic_cor = s$tmp$cor, buccal_ic_cor_p = s$tmp$p, check.names = FALSE) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/5c.txt'))
+```
+
+### d) Leptotrichiaceae (oral microbiome)
+
+```{r data_examples_saliva}
+load("data/data_baseline_change.Rdata")
+
+df <- longForm(data[,,'Saliva microbiome: families'], colDataCols = c("interventionId", "subjectId", "visitId", "time", "compliance", "comprate", "mpstatrs", "age_at_consent", "bmi_at_consent", "pattern", "smoking_ever", "etohu_curr", "diet", "preg_ever", "intactcurr")) |>
+  as.data.frame() |>
+  dplyr::filter(interventionId != 'S' & ! visitId %in% c("M12", "M18")) |>
+  dplyr::mutate(compliance = factor(compliance, levels = c("low", "medium", "high"))) |>
+  dplyr::filter(!is.na(value))
+```
+
+```{r fig5d}
+ylab <- '<b>∆ Leptotrichiaceae</b><br>(saliva)'
+
+p <- paired_longitudinal_compliance(df,
+                               variable = 'Leptotrichiaceae',
+                               p = 'p.signif',
+                               ylab = ylab,
+                               nn = 4,
+                               fdr = T)
+
+cairo_pdf(here::here("out/pdf/fig5/5d.pdf"),
+          width = 4, height = 2.5)
+print(p)
+dev.off()
+fig5_panels$d <- store_panel(p) # for assemble_fig5
+```
+
+```{r sourcedata.5d}
+# change from M0 per participant (ids anonymised) and the FDR-adjusted Wilcoxon P (visit vs M0) drawn as stars
+pp <- plotted_p(p) |> dplyr::filter(group2 != "M0") |>
+  dplyr::transmute(compliance = sub("<br>.*", "", as.character(complabel)), visitId, P_FDR_vs_M0 = p_value)
+p$data |> dplyr::select(subjectId, compliance, visitId, rowname, value) |>
+  dplyr::mutate(id = anon_ids(subjectId, "5d"), compliance = as.character(compliance)) |>
+  dplyr::left_join(pp, by = c("compliance", "visitId")) |>
+  dplyr::select(id, compliance, visitId, rowname, value, P_FDR_vs_M0) |>
+  dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/5d.txt'))
+```
+
+### e) Absconditabacteriales_unk1 (oral microbiome)
+
+```{r fig5e}
+
+ylab <- '<b>∆ Absconditabacteriales_unk1</b><br>(saliva)'
+
+p <- paired_longitudinal_compliance(df,
+                               variable = 'Absconditabacteriales_unk1',
+                               p = 'p.signif',
+                               ylab = ylab,
+                               nn = 4,
+                               fdr = T)
+
+cairo_pdf(here::here("out/pdf/fig5/5e.pdf"),
+          width = 4, height = 2.5)
+print(p)
+dev.off()
+fig5_panels$e <- store_panel(p) # for assemble_fig5
+```
+
+```{r sourcedata.5e}
+pp <- plotted_p(p) |> dplyr::filter(group2 != "M0") |>
+  dplyr::transmute(compliance = sub("<br>.*", "", as.character(complabel)), visitId, P_FDR_vs_M0 = p_value)
+p$data |> dplyr::select(subjectId, compliance, visitId, rowname, value) |>
+  dplyr::mutate(id = anon_ids(subjectId, "5e"), compliance = as.character(compliance)) |>
+  dplyr::left_join(pp, by = c("compliance", "visitId")) |>
+  dplyr::select(id, compliance, visitId, rowname, value, P_FDR_vs_M0) |>
+  dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/5e.txt'))
+```
+
+### f) Gut microbiome families: linear mixed models
+
+```{r  fig.width = 6, fig.height = 3.5}
+
+dat_relab <- ASVtable_stool %>%
+  mutate(label = paste0(Phylum,";",Family)) %>%
+  select(Family,label)%>%
+  distinct() %>%
+  dplyr::rename(x=Family)
+
+plot <- plot_lmm_heatmap_frag_v3(exp = "Stool microbiome: families",
+                      lmm_data_time = out_lmm_1$`Minimal model`,
+                      lmm_data_compliance = out_lmm_1$`Basic model with BMI`,
+                      relabel = dat_relab,
+                      age_cor = T,
+                      bmi_cor = T,
+                      buccal_ic_cor = F,
+                      pval_threshold = 0.01,
+                      cluster = "cluster")
+
+plot
+
+# check model values
+check <- out_lmm_1$'Minimal model' %>% filter(x %in% c("Stool microbiome: families_Clostridiaceae", "Stool microbiome: families_Peptostreptococcaceae"))
+
+# check relative abundance
+check <- mean_rel_abund_visit(ASVtable_stool, pheno_stool, agg = "Family") %>%
+  dplyr::filter(visitId == "M0") %>%
+  dplyr::filter(tax %in% c("Clostridiaceae", "Peptostreptococcaceae", "Akkermansiaceae"))
+
+
+```
+
+```{r fig5f, eval=F}
+
+cairo_pdf(here::here("out/pdf/fig5/5f.pdf"), width = 5, height = 2)
+print(plot)
+dev.off()
+fig5_panels$f <- store_panel(plot, function(x) draw(x, newpage = FALSE)) # for assemble_fig5
+
+```
+
+```{r sourcedata.5f}
+# estimates, stars and bold (FDR < 0.05) as drawn; right annotations: correlation with age and BMI at baseline
+s <- heatmap_stars(plot)
+data.frame(feature = s$tmp$x, s$tmp[grep("^estimate", colnames(s$tmp))], s$stars, s$fdr,
+           corr_age = s$tmp$corr_age, corr_age_p = s$tmp$p_age, corr_bmi = s$tmp$corr_bmi, corr_bmi_p = s$tmp$p_bmi,
+           check.names = FALSE) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/5f.txt'))
+```
+
+### g) Predicted KO: major gut microbiota-derived metabolites
+
+* high compliance individuals only
+* only features with unadjusted p-value < 0.05 for at least one estimate are shown
+* stars are bold when FDR < 0.05 (FDR applied across all terms in the model)
+
+```{r fig.width = 12, fig.height = 5}
+
+df <- readRDS("out/gut_metabolites_functional_scan1.Rds") %>%
+  mutate(x = Knumber,label = paste0(x,"\n",name)) %>%
+  select(-enzyme) %>%
+  distinct()
+
+p <- scan_selection_microbfunc_heatmap_v3(exp = "Stool microbiome: KO_K",
+                                  lmm_data_time = out_lmm_ko$`Intervention (higher compliance)`,
+                                  selection=df,
+                                  pval_threshold = 0.05)
+
+p
+
+```
+
+```{r fig5g}
+
+cairo_pdf(here::here("out/pdf/fig5/5g.pdf"), width = 6.4, height = 4.75)
+# extra padding so the longest row label and legend entry are not clipped
+draw(p, padding = unit(c(2, 6, 2, 6), "mm"))
+dev.off()
+fig5_panels$g <- store_panel(p, function(x) draw(x, newpage = FALSE, padding = unit(c(2, 6, 2, 6), "mm"))) # for assemble_fig5
+
+```
+
+```{r sourcedata.5g}
+# estimates, stars and bold (FDR < 0.05) as drawn, with the two row annotations (synthesis, metabolite class)
+s <- heatmap_stars(p)
+data.frame(KO = s$tmp$Knumber, enzyme = gsub("[[:space:]]+", " ", s$tmp$name),
+           synthesis = as.character(s$tmp$Synthesis), metabolite_class = as.character(s$tmp$metabolite.class),
+           s$tmp[grep("^estimate", colnames(s$tmp))], s$stars, s$fdr, check.names = FALSE, row.names = NULL) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/5g.txt'))
+```
+
+### Assembly of Figure 5
+
+* Replaces the Inkscape layout `figures-ai/figure5_microbiome_revised.svg`; needs the panel chunks above (fig5a to fig5g) to have run
+* Position and scale of each panel as in that layout (see assemble_figure in the functions chunk)
+* Panels b, c and g have grown since then (longer labels, more padding). c and g keep their old scale, so text has the size it had;
+  b (now 4.25 in wide, was 3.75 in) is scaled 3% smaller than before so it starts right of the panel a legend
+
+```{r assemble_fig5}
+
+fig5_w <- 179.85 # page size (mm), as the Inkscape layout
+fig5_h <- 190.76
+
+# x, y: top-left corner in mm from the top-left of the page; w, h: panel PDF size in inches;
+# scale: size relative to the panel PDF (from the Inkscape layout, except b)
+fig5_layout <- tibble::tribble(
+  ~panel,  ~x,     ~y,      ~w,   ~h,   ~scale,
+  "a",      0.22,   0.00,   7.00, 3.50, 0.6553,
+  "b",    114.30,   7.01,   4.25, 3.25, 0.6065, # was 3.75 x 3 in at scale 0.6274; right edge kept at 179.77 mm
+  "c",     -1.67,  64.11,   5.60, 3.25, 0.8317, # was 5 x 3.25 in; right edge kept at 116.63 mm (the extra width is left padding)
+  "d",    117.17,  61.57,   4.00, 2.50, 0.5972,
+  "e",    117.48,  97.38,   4.00, 2.50, 0.5972,
+  "f",      0.33, 134.25,   5.00, 2.00, 0.8317,
+  "g",    106.00, 134.20,   6.40, 4.75, 0.4683  # was 6 x 4.75 in at x = 108.43; the extra width is padding, so content stays in place
+)
+
+# panel letters: left end of the baseline, mm from the top-left of the page
+fig5_letters <- tibble::tribble(
+  ~label, ~x,     ~y,
+  "a",      2.50,   4.31,
+  "b",    114.80,   4.45, # was 119.30, moved with the panel b content
+  "c",      2.17,  62.92,
+  "d",    119.48,  62.66,
+  "e",    119.84,  98.24,
+  "f",      1.76, 136.33,
+  "g",    106.85, 135.77
+)
+
+assemble_figure(fig5_panels, fig5_layout, fig5_letters, width = fig5_w, height = fig5_h,
+                pdf_file = here::here("figures-pdf/Figure-5-Microbiome.pdf"),
+                png_file = here::here("figures-png/Figure-5-Microbiome.png"), letter_size = 12)
+
+```
+
+## Supplementary Figure S12
+
+Supplementary Figure S12 is assembled in code (chunk `assemble_s12` at the end of this section); panel PDFs go to `out/pdf/s12/`.
+
+### a) Taxonomic assignment of ASVs (SINA classifier vs curated)
 
 * Automated versus curated taxonomic assignment ASVs
 * exclude four samples with missing labels (stool)
@@ -157,9 +709,9 @@ for (i in 1:length(taxa)){
   as <- sum(!is.na(select(OTUtable,taxon)))/totASVs
   assigned <- c(assigned,as)
 }
-result_stool <- data.frame(taxon = taxa, 
+result_stool <- data.frame(taxon = taxa,
                            assigned_ASV = assigned * 100,
-                           sample.type = "fecal")
+                           sample.type = "stool")
 
 # Summarize read depth
 depth_stool <- data.frame(
@@ -227,35 +779,6 @@ results <- full_join(result_stool,result_saliva)
 
 ```
 
-```{r count_tables}
-
-# prepare ASVtables (needed for full taxonomy, count data) and covariates 
-# spurious ASVs removed
-# only complete cases M0-M6 kept
-
-vars <- read.table("src/clinical_variables.csv", header = T, sep = ',') |> dplyr::pull(x) # select clinical variables of interest
-features <- c("interventionId", "subjectId", "visitId", "time", "compliance", "comprate", "mpstatrs", "age_at_consent", "bmi_at_consent", "pattern", "smoking_ever", "etohu_curr", "diet", "preg_ever", "intactcurr")
-load("data/data_raw.Rdata")
-metadat <- colData(data) %>% 
-  as.data.frame() %>%
-  select(all_of(features)) %>%
-  rownames_to_column(var="sampleId")
-
-ASVtable_saliva <- readRDS("~/Dropbox/tg-data-prep/prep-scripts/11-preprocessed/2-microbiome/6-study-arm-subsets/if1/0-output/ASVtable_saliva_IK.Rds")
-pheno_saliva <- metadat %>%
-  mutate(sampleId = paste0(sampleId,"SM")) %>%
-  filter(sampleId %in% colnames(ASVtable_saliva)[str_detect(colnames(ASVtable_saliva), "SM")]) %>%
-  droplevels()
-
-ASVtable_stool <- readRDS("~/Dropbox/tg-data-prep/prep-scripts/11-preprocessed/2-microbiome/6-study-arm-subsets/if1/0-output/ASVtable_stool_IK.Rds")
-pheno_stool <- metadat %>%
-  mutate(sampleId = paste0(sampleId,"FM")) %>%
-  filter(sampleId %in% colnames(ASVtable_stool)[str_detect(colnames(ASVtable_stool), "FM")]) %>%
-  droplevels()
-
-```
-
-
 ```{r, echo=FALSE,warning=FALSE,message=FALSE}
 
 tax_lab <- c("OTU", colnames(tax)[-1])
@@ -289,9 +812,9 @@ for (i in 1:length(taxa)){
   as <- sum(!is.na(select(OTUtable,taxon)))/totASVs
   assigned <- c(assigned,as)
 }
-result2_stool <- data.frame(taxon = taxa, 
+result2_stool <- data.frame(taxon = taxa,
                            assigned_ASV = assigned * 100,
-                           sample.type = "fecal")
+                           sample.type = "stool")
 
 ## Saliva samples
 
@@ -330,7 +853,7 @@ results2 <- full_join(result2_stool,result2_saliva)
 
 ```
 
-```{r ext_rev_12a, eval = F}
+```{r s12a, eval = F}
 
 results$taxon <- factor(results$taxon, levels=rev(taxa))
 
@@ -379,21 +902,86 @@ plot <- plot1 + plot2 + plot_layout(guides="collect") + plot_layout(guides = "co
 
 plot
 
-cairo_pdf("out/pdf/s12a.pdf", width = 4.5, height = 3.5)
+cairo_pdf(here::here("out/pdf/s12/s12a.pdf"), width = 4.5, height = 3.5)
 print(plot)
 dev.off()
+s12_panels$a <- store_panel(plot) # for assemble_s12
 
 ```
 
 ```{r sourcedata.s12a}
-rbind(plot1$data, plot2$data) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s12a.txt')
+rbind(plot1$data, plot2$data) |>
+  dplyr::mutate(assignment = rep(c("SINA classifier", "Curated"), c(nrow(plot1$data), nrow(plot2$data)))) |>
+  dplyr::select(assignment, taxon, sample.type, assigned_ASV) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s12a.txt'))
 
 ```
 
-# Sequencing depth
+```{r s12a_from_srcdata, eval = F}
+# Rebuild S12a from its source data (raw JMF phyloseq/pheno inputs are not available on every machine).
+# Same plot as chunk s12a; the older source data said "fecal", now recoded to "stool".
+# Rows 1-12 = SINA classifier, rows 13-24 = curated assignments (column assignment).
+s12a <- read.delim(here::here("srcdata/s12a.txt")) |>
+  dplyr::mutate(sample.type = dplyr::recode(sample.type, fecal = "stool"),
+                sample.type = factor(sample.type, levels = c("stool", "saliva")),
+                taxon = factor(taxon, levels = rev(c("Phylum", "Class", "Order", "Family", "Genus", "Species"))))
+results <- s12a[1:12, ]
+results2 <- s12a[13:24, ]
+s12a_fill <- scale_fill_manual(values = c(stool = cols[5], saliva = cols[7]),
+                               labels = c(stool = "Stool", saliva = "Saliva"))
 
-```{r ext_rev_12b, eval = F}
+plot1 <- results %>% 
+  ggplot(aes(x = taxon,
+             y = assigned_ASV,
+             fill = sample.type)) +
+  geom_bar(stat = "identity",
+           position = "dodge") + 
+  labs(y="% assigned ASVs",fill="", x="") +
+  s12a_fill + 
+  scale_y_reverse() +
+  coord_flip() +
+  theme(plot.margin = margin(0, 0, 0, 0, "pt"),
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line.x = element_line(colour = "black")) +
+  ggtitle("SINA classifier")
+
+plot2 <- results2 %>% 
+  ggplot(aes(x = taxon,
+             y = assigned_ASV,
+             fill = sample.type)) +
+  geom_bar(stat = "identity",
+           position = "dodge") + 
+  labs(y="% assigned ASVs",fill="", x="") +
+  s12a_fill + 
+  coord_flip() +
+  theme(plot.margin = margin(0, 0, 0, 0, "pt"),
+        axis.text.y= element_blank(),
+        axis.ticks.y=element_blank(),
+        axis.ticks.length.y = unit(0, "pt"),
+        axis.line.y = element_blank(),
+        axis.title.y = element_blank(),
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line.x = element_line(colour = "black"))  +
+  ggtitle("Curated")
+
+plot <- plot1 + plot2 + plot_layout(guides = "collect") &
+  theme(legend.position = "right")
+
+cairo_pdf(here::here("out/pdf/s12/s12a.pdf"), width = 4.5, height = 3.5)
+print(plot)
+dev.off()
+s12_panels$a <- store_panel(plot) # for assemble_s12
+
+```
+
+### b) Sequencing depth
+
+```{r s12b, eval = F}
 
 depth <- bind_rows(depth_stool, depth_saliva)
 
@@ -413,25 +1001,43 @@ p <- ggplot(depth, aes(x = sample.type, y = sequencing_depth)) +
 #     fold_change = p95/p5
 #   )
 
-cairo_pdf("out/pdf/ext_rev_12b.pdf", width = 4, height = 3.5)
+cairo_pdf(here::here("out/pdf/s12/s12b.pdf"), width = 4, height = 3.5)
 print(p)
 dev.off()
+s12_panels$b <- store_panel(p) # for assemble_s12
 
-  
+
 ```
 
-```{r sourcedata.12b}
-p$data |> dplyr::select(sequencing_depth, sample.type) |> 
+```{r sourcedata.s12b}
+p$data |> dplyr::select(sequencing_depth, sample.type) |>
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s12b.txt')
+                   file = here::here('srcdata/s12b.txt'))
 ```
 
+```{r s12b_from_srcdata, eval = F}
+# Rebuild S12b from its source data (needs the raw JMF phyloseq objects otherwise, see s12a_from_srcdata).
+# Same plot as chunk s12b; seed added so the jitter is reproducible.
+depth <- read.delim(here::here("srcdata/s12b.txt"))
 
-# Overview detected taxa
+set.seed(1)
+p <- ggplot(depth, aes(x = sample.type, y = sequencing_depth)) +
+  geom_violin(trim = FALSE) +
+  geom_jitter(width = 0.1, alpha = 0.3) +
+  scale_y_log10() +
+  theme_classic() +
+  xlab("") +
+  ylab("Sequencing depth (reads)")
 
-## Phylum
+cairo_pdf(here::here("out/pdf/s12/s12b.pdf"), width = 4, height = 3.5)
+print(p)
+dev.off()
+s12_panels$b <- store_panel(p) # for assemble_s12
+```
 
-c) saliva
+### c) Phyla, oral microbiome (saliva)
+
+* Relative abundance of the detected phyla (c, d) and families (e, f) in all samples
 
 ```{r}
 
@@ -442,54 +1048,33 @@ p
 ```
 
 
-```{r ext_rev_12c, eval = F}
+```{r s12c, eval = F}
 
-cairo_pdf("out/pdf/ext_rev_12c.pdf", width = 5.5, height = 3)
+cairo_pdf(here::here("out/pdf/s12/s12c.pdf"), width = 5.5, height = 3)
 print(p)
 dev.off()
+s12_panels$c <- store_panel(p, function(x) draw(x, newpage = FALSE)) # for assemble_s12
 
 ```
 
-```{r sourcedata.phyla.saliva}
-
-anonymise_matrix <- function(mat, shuffle = TRUE) {
-  cols  <- colnames(mat)
-  subj  <- substr(cols, 1, 4)
-  visit <- substr(cols, 5, nchar(cols))
-
-  unique_subj <- unique(subj)
-  new_ids <- seq_along(unique_subj)
-  if (shuffle) new_ids <- sample(new_ids)
-  names(new_ids) <- unique_subj
-
-  new_subj_num <- new_ids[subj]
-  colnames(mat) <- paste0(new_subj_num, visit)
-
-  ord <- order(new_subj_num, visit)
-  mat <- mat[, ord, drop = FALSE]
-
-  # rownames as an explicit first column
-  df <- data.frame(
-    taxon = rownames(mat),
-    mat,
-    check.names = FALSE,      # keeps colnames like "1M6SM" instead of "X1M6SM"
-    row.names = NULL
-  )
-
-  list(
-    matrix = df,
-    key = data.frame(old = unique_subj, new = new_ids, row.names = NULL)
-  )
+```{r sourcedata.s12c}
+# one row per sample: anonymised participant (anon_ids; replaces the unseeded anonymise_matrix() shuffle used before),
+# the three annotation tracks (visit, intervention group, compliance) and the relative abundance (%) of each taxon
+taxa_heatmap_src <- function(ht, pheno, label) {
+  m <- ht@matrix
+  as.data.frame(t(m), check.names = FALSE) |>
+    tibble::rownames_to_column("sampleId") |>
+    dplyr::left_join(dplyr::select(pheno, sampleId, subjectId, visitId, interventionId, compliance), by = "sampleId") |>
+    dplyr::mutate(id = anon_ids(subjectId, label)) |>
+    dplyr::select(id, visitId, interventionId, compliance, dplyr::all_of(rownames(m))) |>
+    dplyr::arrange(id, visitId)
 }
 
-o <- p@matrix
-res <- anonymise_matrix(o)
-
-res$matrix |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s12c.txt')
+taxa_heatmap_src(p, pheno_saliva, "s12c") |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s12c.txt'))
 ```
 
-d) stool
+### d) Phyla, gut microbiome (stool)
 
 ```{r }
 
@@ -499,28 +1084,23 @@ p
 
 ```
 
-```{r ext_rev_12d, eval = F}
+```{r s12d, eval = F}
 
-cairo_pdf("out/pdf/ext_rev_s12d.pdf", width = 5.5, height = 3)
+cairo_pdf(here::here("out/pdf/s12/s12d.pdf"), width = 5.5, height = 3)
 print(p)
 dev.off()
+s12_panels$d <- store_panel(p, function(x) draw(x, newpage = FALSE)) # for assemble_s12
 
 ```
 
-```{r sourcedata.12d}
-o <- p@matrix
-res <- anonymise_matrix(o)
-
-res$matrix |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s12d.txt')
+```{r sourcedata.s12d}
+taxa_heatmap_src(p, pheno_stool, "s12d") |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s12d.txt'))
 ```
 
+### e) Families, oral microbiome (saliva)
 
-## Families
-
-* Only those with minimum relative abundance of 10%
-
-e) saliva
+* Only those with minimum relative abundance of 10% (e, f)
 
 ```{r}
 
@@ -532,21 +1112,19 @@ p
 
 ```{r s12e, eval = F}
 
-cairo_pdf("out/pdf/s12e.pdf", width = 5.5, height = 3.5)
+cairo_pdf(here::here("out/pdf/s12/s12e.pdf"), width = 5.5, height = 3.5)
 print(p)
 dev.off()
+s12_panels$e <- store_panel(p, function(x) draw(x, newpage = FALSE)) # for assemble_s12
 
 ```
 
 ```{r sourcedata.s12e}
-o <- p@matrix
-res <- anonymise_matrix(o)
-
-res$matrix |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s12e.txt')
+taxa_heatmap_src(p, pheno_saliva, "s12e") |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s12e.txt'))
 ```
 
-f) stool
+### f) Families, gut microbiome (stool)
 
 ```{r }
 
@@ -556,285 +1134,212 @@ p
 
 ```
 
-```{r ext_s12f, eval = F}
+```{r s12f, eval = F}
 
-cairo_pdf("out/pdf/s12f.pdf", width = 5.5, height = 3.5)
+cairo_pdf(here::here("out/pdf/s12/s12f.pdf"), width = 5.5, height = 3.5)
 print(p)
 dev.off()
+s12_panels$f <- store_panel(p, function(x) draw(x, newpage = FALSE)) # for assemble_s12
 
 ```
 
-```{r sourcedata.12f}
-o <- p@matrix
-res <- anonymise_matrix(o)
-
-res$matrix |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s12f.txt')
+```{r sourcedata.s12f}
+taxa_heatmap_src(p, pheno_stool, "s12f") |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s12f.txt'))
 ```
 
-# ASV-level M0 feature association with age and menopauze
+### Assembly of Supplementary Figure S12
 
-## Kendall
+* Replaces the Inkscape layout `figures-ai/ext_fig_10_rev_microbiome.svg`; needs the S12 panel chunks above to have run
+* a and b: position and scale from that layout. c to f were flattened in it; their position and scale are measured from the old figure (heatmap block)
+* Heatmaps stretch to the width they are drawn at, so c and d are drawn to fill their columns at their old scale (0.606)
+* e and f no longer fit at their old scale (0.661): their legends now take two columns. They are scaled 0.575 and drawn 4 in tall (PDFs: 3.5 in) to fill the same height
 
-a) saliva (pval < 0.01)
+```{r assemble_s12}
 
-```{r}
+s12_layout <- tibble::tribble(
+  ~panel,  ~x,     ~y,      ~w,   ~h,   ~scale,
+  "a",      6.04,   1.11,   4.50, 3.50, 0.5851,
+  "b",    105.64,   2.06,   4.00, 3.50, 0.5851,
+  "c",      0.67,  58.49,   5.67, 3.00, 0.606,  # PDF 5.5 in wide
+  "d",     96.40,  58.48,   5.20, 3.00, 0.606,  # PDF 5.5 in wide
+  "e",      0.70, 111.03,   5.50, 4.00, 0.575,  # PDF 3.5 in tall; was scale 0.661
+  "f",     96.49, 110.28,   5.50, 4.00, 0.575   # PDF 3.5 in tall; was scale 0.661
+)
 
-# per sample type
+s12_letters <- tibble::tribble(
+  ~label, ~x,     ~y,
+  "a",      2.06,   4.00,
+  "b",     90.61,   4.00,
+  "c",      2.04,  58.67,
+  "d",     90.68,  58.67,
+  "e",      2.07, 110.30,
+  "f",     90.76, 110.82
+)
 
-source("src/feat_corr_age_menopauze.R")
-
-# load in data M0 raw
-exp <- c("Saliva microbiome: ASVs")
-load("data/data_raw.Rdata")
-features <- c("subjectId", "visitId","interventionId", "age_at_consent","mpstatrs")
-dat <- as.data.frame(longForm(data[,,exp],
-                                   colData = features)) %>% 
-  dplyr::filter(interventionId!='S' & visitId == "M0") %>%
-  dplyr::select(-assay, -primary, -colname, -visitId) %>%
-  dplyr::rename(ASV=rowname)
-dat <- relabel_microbiomefeat(dat,ASVtable_saliva,"ASV","Family") # relabel
-
-p <- feat_corr_age_menopauze(dat_long = dat,
-                        continous_corr_type = "kendall",
-                        pval = 0.01,
-                        pval_select = "both",
-                        title = "M0 \nrel. abund.",
-                        change = F)
-
-p
-
-```
-
-b) stool (pval < 0.01)
-
-```{r}
-
-# per sample type
-
-# load in data M0 raw
-exp <- c("Stool microbiome: ASVs")
-load("data/data_raw.Rdata")
-features <- c("subjectId", "visitId","interventionId", "age_at_consent","mpstatrs")
-dat <- as.data.frame(longForm(data[,,exp],
-                                   colData = features)) %>% 
-  dplyr::filter(interventionId!='S' & visitId == "M0") %>%
-  select(-assay, -primary, -colname, -visitId) %>%
-  dplyr::rename(ASV=rowname)
-dat <- relabel_microbiomefeat(dat,ASVtable_stool,"ASV","Family") # relabel
-
-p <- feat_corr_age_menopauze(dat_long = dat,
-                        continous_corr_type = "kendall",
-                        pval = 0.01,
-                        pval_select = "both",
-                        title = "M0 \nrel. abund.",
-                        change = F)
-p
+assemble_figure(s12_panels, s12_layout, s12_letters, width = 176.93, height = 169.36,
+                pdf_file = here::here("figures-pdf/Figure-S12-Microbiome.pdf"),
+                png_file = here::here("figures-png/Figure-S12-Microbiome.png"), letter_size = 8)
 
 ```
 
-# Family-level PCA/PERMANOVA
+## Supplementary Figure S13
 
-* Combined plots (Main Fig. 5a-b)
+Supplementary Figure S13 is assembled in code (chunk `assemble_s13` at the end of this section); panel PDFs go to `out/pdf/s13/`.
 
-```{r }
+### a) Alpha diversity over time, oral microbiome (saliva)
 
-# Load data in raw format for PCA
-load("data/data_raw.Rdata")
-features <- c("interventionId", "subjectId", "visitId", "compliance", "mpstatrs", "age_at_consent", "bmi_at_consent", "smoking_ever", "etohu_curr", "diet", "preg_ever")
-
-# saliva
-exp <- c("Saliva microbiome: families")
-df_raw_wide <- as.data.frame(wideFormat(data[,,exp],
-                                   colData = features)) |> 
-  dplyr::filter(interventionId!='S' & !visitId %in% c("M12", "M18"))
-colnames(df_raw_wide) <- gsub("Saliva.microbiome..families_", "", colnames(df_raw_wide))
-
-
-out1 <- pc_microbiomes(df_raw_wide,features,"hellinger",3,"Saliva",cols[2])
-
-vegan_trans <- "hellinger"
-n_pc <-3 
-sampletype <- "Saliva"
-label_col <- cols[2]
-
-# stool
-exp <- c("Stool microbiome: families")
-df_raw_wide <- as.data.frame(wideFormat(data[,,exp],
-                                   colData = features)) |> 
-  dplyr::filter(interventionId!='S' & !visitId %in% c("M12", "M18"))
-colnames(df_raw_wide) <- gsub("Stool.microbiome..families_", "", colnames(df_raw_wide))
-
-
-out2 <- pc_microbiomes(df_raw_wide,features,"hellinger",3,"Stool","#964B00")
-
-p <- out1[[2]] + ggtitle("Saliva") + out2[[2]] + ggtitle("Stool") + plot_layout(guides = "collect")
-
-p
-
-# PERMANOVA
-# > out1[[4]]
-# Permutation test for adonis under reduced model
-# Marginal effects of terms
-# Blocks:  strata 
-# Permutation: free
-# Number of permutations: 999
-# 
-# vegan::adonis2(formula = dat ~ interventionId + visitId + compliance + mpstatrs + age_at_consent + bmi_at_consent + smoking_ever + etohu_curr + diet + preg_ever, data = meta_dat, permutations = 999, method = "euclidean", by = "margin", strata = meta_dat$subjectId)
-#                 Df SumOfSqs      R2      F Pr(>F)    
-# interventionId   1    0.097 0.00294 1.3352  0.747    
-# visitId          3    0.676 0.02049 3.1047  0.001 ***
-# compliance       2    0.326 0.00988 2.2464  1.000    
-# mpstatrs         1    0.437 0.01326 6.0277  0.001 ***
-# age_at_consent   1    0.107 0.00324 1.4710  0.001 ***
-# bmi_at_consent   1    0.144 0.00435 1.9788  0.115    
-# smoking_ever     2    0.349 0.01059 2.4077  0.001 ***
-# etohu_curr       6    0.730 0.02211 1.6755  0.001 ***
-# diet             2    0.239 0.00724 1.6461  0.002 ** 
-# preg_ever        2    0.321 0.00972 2.2093  0.001 ***
-# Residual       401   29.102 0.88211                  
-# Total          423   32.991 1.00000                  
-# ---
-# Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
-# > out2[[4]]
-# Permutation test for adonis under reduced model
-# Marginal effects of terms
-# Blocks:  strata 
-# Permutation: free
-# Number of permutations: 999
-# 
-# vegan::adonis2(formula = dat ~ interventionId + visitId + compliance + mpstatrs + age_at_consent + bmi_at_consent + smoking_ever + etohu_curr + diet + preg_ever, data = meta_dat, permutations = 999, method = "euclidean", by = "margin", strata = meta_dat$subjectId)
-#                 Df SumOfSqs      R2      F Pr(>F)  
-# interventionId   1    0.451 0.00550 2.3919  0.065 .
-# visitId          3    0.481 0.00586 0.8495  0.104  
-# compliance       2    0.832 0.01013 2.2048  0.599  
-# mpstatrs         1    0.306 0.00373 1.6236  0.157  
-# age_at_consent   1    0.268 0.00326 1.4208  0.959  
-# bmi_at_consent   1    0.776 0.00945 4.1139  0.490  
-# smoking_ever     2    0.847 0.01032 2.2459  0.947  
-# etohu_curr       6    2.278 0.02775 2.0132  0.112  
-# diet             2    0.534 0.00651 1.4164  0.095 .
-# preg_ever        2    0.420 0.00512 1.1139  0.840  
-# Residual       395   74.506 0.90759                
-# Total          417   82.092 1.00000                
-# ---
-# Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
-
-```
-
-```{r main_5a, eval = F}
-
-cairo_pdf("out/pdf/5a.pdf", width = 7, height = 3.5)
-print(p)
-dev.off()
-
-
-```
-
-```{r}
-rbind(out1[[2]]$data |> dplyr::select(Groups, x, y),
-      out2[[2]]$data |> dplyr::select(Groups, x, y)) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/5a.txt')
-```
-
-```{r }
-
-p <- out1[[3]] + out2[[3]] 
-
-p
-```
-
-
-```{r main_5b, eval=F}
-cairo_pdf("out/pdf/5b.pdf", width = 3.75, height = 3)
-print(p)
-dev.off()
-
-```
-
-```{r}
-as.data.frame(out1[[3]]@matrix) |> tibble::rownames_to_column('variable') |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/5b.saliva.txt')
-      
-as.data.frame(out2[[3]]@matrix) |> tibble::rownames_to_column('variable') |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/5b.stool.txt')
-```
-
-
-# Alpha-diversity
-
-## changes over time (high compliance)
-
+* High-compliance participants only (a, b); P values: paired Wilcoxon tests of each visit vs M0 (`src/plotAlpha.R`)
 * No significant changes over time, considering highly compliant participants only
 
-```{r, message=FALSE,warning=FALSE, echo=FALSE}
+```{r alpha.saliva, message=FALSE,warning=FALSE, echo=FALSE}
 
 # a - saliva
 d <- amp_load(otutable=ASVtable_saliva,
               metadata=pheno_saliva)
 
-dmin <- min(colSums(d$abund))
+dmin_saliva <- min(colSums(d$abund))
 
-d2 <- amp_filter_samples(d,
-                         compliance %in% c("high"), 
+d2_saliva <- amp_filter_samples(d,
+                         compliance %in% c("high"),
                          normalise = FALSE)
-n <- d2$metadata %>% pull(subjectId) %>% unique() %>% length()
+n_saliva <- d2_saliva$metadata %>% pull(subjectId) %>% unique() %>% length()
 
-plota <- plotAlpha(d2,dmin, paste0("Saliva, high compliance (n=",n, ")"))[[1]]
+# rarefaction in amp_alphadiv is stochastic: seed + single call per tissue so that
+# the plot, reported stats, and source data all come from the same draw
+set.seed(1234)
+alpha_saliva <- plotAlpha(d2_saliva, dmin_saliva, paste0("Saliva, high compliance (n=",n_saliva, ")"))
+
+plota <- alpha_saliva[[1]]
 
 plota
 
 # Report Chao1
-#plotAlpha(d2,dmin, paste0("Saliva, high compliance (n=",n, ")"))[[2]]
+#alpha_saliva[[2]]
 
-# b - stool 
+```
+
+```{r s13a, eval = F}
+
+cairo_pdf(here::here("out/pdf/s13/s13a.pdf"), width = 5.25, height = 3)
+print(plota)
+dev.off()
+s13_panels$a <- store_panel(plota) # for assemble_s13
+
+```
+
+```{r sourcedata.s13a}
+
+# source data from the same alpha-diversity object used for the plot above
+# (previously this chunk re-used the stool d2 for both files, so s13a.txt held stool data)
+alpha_saliva[[4]] %>%
+  dplyr::mutate(id = anon_ids(subjectId, "s13a")) %>%
+  dplyr::select(id, visitId, index, score) %>%
+  dplyr::arrange(id, visitId) %>%
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s13a.txt'))
+
+```
+
+### b) Alpha diversity over time, gut microbiome (stool)
+
+```{r alpha.stool, message=FALSE,warning=FALSE, echo=FALSE}
+
+# b - stool
 
 d <- amp_load(otutable=ASVtable_stool,
               metadata=pheno_stool)
 
-dmin <- min(colSums(d$abund))
-d2 <- amp_filter_samples(d,
-                         compliance %in% c("high"), 
+dmin_stool <- min(colSums(d$abund))
+d2_stool <- amp_filter_samples(d,
+                         compliance %in% c("high"),
                          normalise = FALSE)
-n <- d2$metadata %>% pull(subjectId) %>% unique() %>% length()
+n_stool <- d2_stool$metadata %>% pull(subjectId) %>% unique() %>% length()
 
-plotb <- plotAlpha(d2,dmin, paste0("Stool, high compliance (n=",n, ")"))[[1]]
+set.seed(1234)
+alpha_stool <- plotAlpha(d2_stool, dmin_stool, paste0("Stool, high compliance (n=",n_stool, ")"))
+
+plotb <- alpha_stool[[1]]
 
 plotb
 
 # Report Shannon
-plotAlpha(d2,dmin, paste0("Stool, high compliance (n=",n, ")"))[[3]]
+alpha_stool[[3]]
 
 ```
 
-```{r ext_13ab, eval = F}
+```{r s13b, eval = F}
 
-cairo_pdf("out/pdf/ext9a.pdf", width = 5.25, height = 3)
-print(plota)
-dev.off()
-
-cairo_pdf("out/pdf/ext9b.pdf", width = 5.25, height = 3)
+cairo_pdf(here::here("out/pdf/s13/s13b.pdf"), width = 5.25, height = 3)
 print(plotb)
 dev.off()
+s13_panels$b <- store_panel(plotb) # for assemble_s13
 
 ```
 
-```{r sourcedata.s13ab}
+```{r sourcedata.s13b}
 
-plotAlpha(d2,dmin, paste0("Saliva, high compliance (n=",n, ")"))[[4]] %>%  
-  dplyr::rename(id = subjectId) %>%
-  mutate(id = as.integer(factor(id))) %>%
+# NB: srcdata/s13b.txt was deliberately not regenerated with this chunk: the file holds the stool rarefaction draw
+# whose values are quoted in the text (and drawn in the figure); only its ids were re-anonymised (anon_ids) on 2026-11-28
+alpha_stool[[4]] %>%
+  dplyr::mutate(id = anon_ids(subjectId, "s13b")) %>%
+  dplyr::select(id, visitId, index, score) %>%
+  dplyr::arrange(id, visitId) %>%
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s13a.txt')
-plotAlpha(d2,dmin, paste0("Stool, high compliance (n=",n, ")"))[[4]] %>%  
-  dplyr::rename(id = subjectId) %>%
-  mutate(id = as.integer(factor(id))) %>%
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s13b.txt')
+                   file = here::here('srcdata/s13b.txt'))
 
 ```
 
-## Saliva: M0 relative abundance correlation with buccal IC
+### c) Firmicutes:Bacteroidota and Clostridia:Bacteroidia ratios (stool)
+
+* No significant changes over time, considering highly compliant participants only
+
+```{r}
+
+# calculate ratio and add pheno
+dat <- calc_FBratio(ASVtable_stool) %>%
+  full_join(pheno_stool, by = "sampleId")
+dat2 <- calc_CBratio(ASVtable_stool)
+dat <- full_join(dat,dat2, by = "sampleId") %>%
+  filter(compliance == "high")
+
+n <- dat %>% pull(subjectId) %>% unique() %>% length()
+
+p1 <- plot_FBratio(dat = dat,
+             remove.outliers = F,
+             subset = paste0("Stool, high compliance (n=",n, ")"))
+
+p2 <- plot_CBratio(dat = dat,
+             remove.outliers = F,
+             subset = "")
+
+plot <- p1 + p2
+
+plot
+
+```
+
+```{r s13c, eval = F}
+
+cairo_pdf(here::here("out/pdf/s13/s13c.pdf"), width = 5.25, height = 3)
+print(plot)
+dev.off()
+s13_panels$c <- store_panel(plot) # for assemble_s13
+
+```
+
+```{r sourcedata.s13c}
+
+full_join(p1$data,p2$data) %>%
+  dplyr::mutate(id = anon_ids(subjectId, "s13c")) %>%
+  dplyr::select(id, visitId, FB_ratio, CB_ratio) %>%
+  dplyr::arrange(id, visitId) %>%
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s13c.txt'))
+
+```
+
+### d) Buccal immune cell proportion and oral microbiome alpha diversity at baseline
 
 ```{r}
 
@@ -872,8 +1377,8 @@ p1 <- datM0 %>%
   geom_smooth(method = "lm", se = FALSE, color = "#1b69a1") +
   stat_cor(method = "pearson", label.x = 0.1, label.y = 0.9) +
   xlim(0,1) +
-  xlab("Immune cell proportion buccal\n(epigenetics)") +
-  ylab("Chao1 richness saliva\n(microbiome)") +
+  xlab("Buccal immune cell proportion\n(buccal methylation biomarkers)") +
+  ylab("Chao1 richness\n(oral microbiome)") +
   theme_minimal()
 p2 <- datM0 %>%
   ggplot(aes(x = ic, y = Shannon)) +
@@ -881,8 +1386,8 @@ p2 <- datM0 %>%
   geom_smooth(method = "lm", se = FALSE, color = "#1b69a1") +
   stat_cor(method = "pearson", label.x = 0.1, label.y = 0.9) +
   xlim(0,1) +
-  xlab("Immune cell proportion buccal\n(epigenetics)") +
-  ylab("Shannon diversity saliva\n(microbiome)") +
+  xlab("Buccal immune cell proportion\n(buccal methylation biomarkers)") +
+  ylab("Shannon diversity\n(oral microbiome)") +
   theme_minimal()
 
 plot <- p1 + p2
@@ -892,25 +1397,161 @@ plot
 
 ```
 
-```{r ext_9d, eval = F}
+```{r s13d, eval = F}
 
-cairo_pdf("out/pdf/ext9d.pdf", width = 5.25, height = 3)
+cairo_pdf(here::here("out/pdf/s13/s13d.pdf"), width = 5.25, height = 3)
 print(plot)
 dev.off()
+s13_panels$d <- store_panel(plot) # for assemble_s13
 
 ```
 
 ```{r sourcedata.s13d}
 
+# one row per participant (M0 only; no id needed, rows are not linked)
 datM0 %>%
  tidyr::separate(primary, into = c("id", "visitId"), sep = "(?=M)") %>%
-  dplyr::select(-sampleId) %>%
-  mutate(id = as.integer(factor(id))) %>%
+  dplyr::select(visitId, ic, Chao1, Shannon) %>%
   write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s13d.txt')
+                   file = here::here('srcdata/s13d.txt'))
 
 ```
 
+```{r s13d_from_srcdata, eval = F}
+# Rebuild S13d from its source data so the displayed R/p stay identical to the published values
+# (alpha diversity above is rarefied without a seed, so re-running it gives a slightly different draw).
+datM0 <- read.delim(here::here("srcdata/s13d.txt"))
+
+# Pearson label written out explicitly (ggpubr 1.0 prints p with extra digits, e.g. p = 0.00002342)
+cor_lab <- function(x, y) {
+  ct <- cor.test(x, y, method = "pearson")
+  sprintf("italic(R) == '%s'*','~italic(p) == '%s'", formatC(unname(ct$estimate), digits = 2, format = "f"),
+          format(signif(ct$p.value, 2), scientific = FALSE))
+}
+
+p1 <- datM0 %>%
+  ggplot(aes(x = ic, y = Chao1)) +
+  geom_point(size = 0.5) +
+  geom_smooth(method = "lm", se = FALSE, color = "#1b69a1") +
+  annotate("text", x = 0.1, y = 0.9, hjust = 0, parse = TRUE, label = cor_lab(datM0$ic, datM0$Chao1)) +
+  xlim(0,1) +
+  xlab("Buccal immune cell proportion\n(buccal methylation biomarkers)") +
+  ylab("Chao1 richness\n(oral microbiome)") +
+  theme_minimal()
+p2 <- datM0 %>%
+  ggplot(aes(x = ic, y = Shannon)) +
+  geom_point(size = 0.5) +
+  geom_smooth(method = "lm", se = FALSE, color = "#1b69a1") +
+  annotate("text", x = 0.1, y = 0.9, hjust = 0, parse = TRUE, label = cor_lab(datM0$ic, datM0$Shannon)) +
+  xlim(0,1) +
+  xlab("Buccal immune cell proportion\n(buccal methylation biomarkers)") +
+  ylab("Shannon diversity\n(oral microbiome)") +
+  theme_minimal()
+
+plot <- p1 + p2
+
+cairo_pdf(here::here("out/pdf/s13/s13d.pdf"), width = 5.5, height = 3)
+print(plot)
+dev.off()
+s13_panels$d <- store_panel(plot) # for assemble_s13
+
+```
+
+
+### Assembly of Supplementary Figure S13
+
+* Replaces the Inkscape layout `figures-ai/ext_fig_12_rev_microbiome.svg` (old export now `figures-png/archive/ext_fig_12_rev_microbiome.png`); needs the S13 panel chunks above to have run
+* Scales from that layout; a to c placed by their titles, d by its content (the layout was flattened)
+* d is wider than it was (5.5 in, was 5.25 in) and is scaled 0.62 (was 0.637) to fit the page
+
+```{r assemble_s13}
+
+s13_layout <- tibble::tribble(
+  ~panel,  ~x,     ~y,      ~w,   ~h,   ~scale,
+  "a",      0.60,   1.17,   5.25, 3.00, 0.6498,
+  "b",     89.26,   1.17,   5.25, 3.00, 0.6498,
+  "c",      3.66,  49.44,   5.25, 3.00, 0.6212,
+  "d",     93.08,  46.49,   5.50, 3.00, 0.6200  # was 5.25 in at scale 0.6373
+)
+
+s13_letters <- tibble::tribble(
+  ~label, ~x,     ~y,
+  "a",      3.58,   4.92,
+  "b",     91.75,   4.92,
+  "c",      3.56,  49.50,
+  "d",     91.82,  50.02
+)
+
+assemble_figure(s13_panels, s13_layout, s13_letters, width = 180.00, height = 96.38,
+                pdf_file = here::here("figures-pdf/Figure-S13-Microbiome-changes.pdf"),
+                png_file = here::here("figures-png/Figure-S13-Microbiome-changes.png"), letter_size = 8)
+
+```
+
+# Other analyses (not in the figures)
+
+Exploratory analyses and checks kept for reference; they run after the figure code (they reuse the count tables, `out_lmm_1`, `out_lmm_ko` and `alphadiversity` defined above).
+
+## ASV-level M0 feature association with age and menopause (Kendall)
+
+a) saliva (pval < 0.01)
+
+```{r}
+
+# per sample type
+
+source("src/feat_corr_age_menopauze.R")
+
+# load in data M0 raw
+exp <- c("Saliva microbiome: ASVs")
+load("data/data_raw.Rdata")
+features <- c("subjectId", "visitId","interventionId", "age_at_consent","mpstatrs")
+dat <- as.data.frame(longForm(data[,,exp],
+                                   colData = features)) %>%
+  dplyr::filter(interventionId!='S' & visitId == "M0") %>%
+  dplyr::select(-assay, -primary, -colname, -visitId) %>%
+  dplyr::rename(ASV=rowname)
+dat <- relabel_microbiomefeat(dat,ASVtable_saliva,"ASV","Family") # relabel
+
+p <- feat_corr_age_menopauze(dat_long = dat,
+                        continous_corr_type = "kendall",
+                        pval = 0.01,
+                        pval_select = "both",
+                        title = "M0 \nrel. abund.",
+                        change = F)
+
+p
+
+```
+
+b) stool (pval < 0.01)
+
+```{r}
+
+# per sample type
+
+# load in data M0 raw
+exp <- c("Stool microbiome: ASVs")
+load("data/data_raw.Rdata")
+features <- c("subjectId", "visitId","interventionId", "age_at_consent","mpstatrs")
+dat <- as.data.frame(longForm(data[,,exp],
+                                   colData = features)) %>%
+  dplyr::filter(interventionId!='S' & visitId == "M0") %>%
+  select(-assay, -primary, -colname, -visitId) %>%
+  dplyr::rename(ASV=rowname)
+dat <- relabel_microbiomefeat(dat,ASVtable_stool,"ASV","Family") # relabel
+
+p <- feat_corr_age_menopauze(dat_long = dat,
+                        continous_corr_type = "kendall",
+                        pval = 0.01,
+                        pval_select = "both",
+                        title = "M0 \nrel. abund.",
+                        change = F)
+p
+
+```
+
+## Sanity check for S13d: cervical immune cell proportion vs oral alpha diversity
 
 - not true for cervical samples predicted IC content!
 
@@ -923,7 +1564,7 @@ exp <- c("Composite methylation scores: cervical")
 load("data/data_raw.Rdata")
 features <- c("interventionId", "visitId", "compliance")
 dat <- as.data.frame(wideFormat(data[,,exp],
-                                   colData = features)) |> 
+                                   colData = features)) |>
   dplyr::filter(interventionId!='S' & !visitId %in% c("M12", "M18")) %>%
   dplyr::filter(primary %in% c(alphadiversity$primary)) %>%
   dplyr::select(-interventionId, -visitId, -compliance)
@@ -960,82 +1601,7 @@ p1 + p2
 
 ```
 
-
-# Stool: ratio Firmicutes/Bacteroidota
-
-* No significant changes over time, considering highly compliant participants only
-
-```{r}
-
-# calculate ratio and add pheno
-dat <- calc_FBratio(ASVtable_stool) %>% 
-  full_join(pheno_stool, by = "sampleId") 
-dat2 <- calc_CBratio(ASVtable_stool)
-dat <- full_join(dat,dat2, by = "sampleId") %>%
-  filter(compliance == "high") 
-
-n <- dat %>% pull(subjectId) %>% unique() %>% length()
-
-p1 <- plot_FBratio(dat = dat, 
-             remove.outliers = F,
-             subset = paste0("Stool, high compliance (n=",n, ")"))
-
-p2 <- plot_CBratio(dat = dat, 
-             remove.outliers = F,
-             subset = "")
-
-plot <- p1 + p2
-
-plot
-
-```
-
-```{r ext_9c, eval = F}
-
-cairo_pdf("out/pdf/ext9c.pdf", width = 5.25, height = 3)
-print(plot)
-dev.off()
-
-```
-
-```{r sourcedata.s13c}
-
-full_join(p1$data,p2$data) %>% 
-  dplyr::rename(id = subjectId) %>%
-  mutate(id = as.integer(factor(id))) %>%
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s13c.txt')
-
-```
-
-
-
-# Differential abundance lmm
-
-- lmm models are ran on CLR transformed microbiome ASV features (on reviewer's request) or TSS normalized family features, changes to M0
-- interventionId (and interaction with time) is considered separately with the other omes (on reviewer's request)
-
-- **fragmented model_v3** for ASV and family CLR transfored data: <br>
-    * minimal model: plotted **visitId term** from lmm ~ age + bmi + visitId + (1 | subjectId) -> "time"
-    * basic model: plotted **visitId:compliance** from lmm ~ age + bmi + visitId + compliance + visitId:compliance + (1 | subjectId) -> "high compliance"
-    * correlation of the relative abundance of each feature with age and bmi at baseline (stool), or with buccal_ic at baseline (saliva) is shown as well
-
-- **scan_selection_microbiomefunc_v2** for KO predictions within selected pathways (high compliance only): <br>
-    * Intervention (higher compliance): plotted **visitId term** from lmm ~ age + bmi + visitId + interventionId + visitId:interventionId + (1 | subjectId) -> "time"
-    * Intervention (higher compliance): **visitId:interventionId** from lmm ~ age + bmi + visitId + interventionId + visitId:interventionId + (1 | subjectId) -> "MCT"
-    
-
-```{r}
-
-# results lmm
-out_lmm_1 <- get(load("out/out_lmm_factor.Rdata"))
-out_lmm_ko <- get(load("out/out_lmm_factor_ko.Rdata"))
-
-```
-
-## ASV-level
-
-### Fragmented model_v3
+## ASV-level linear mixed models (fragmented model_v3)
 
 * only features with unadjusted p-value < 0.01 for at least one time estimate are shown (most of the significant compliance features seem to be driven by outliers)
 * stars indicated significant (observed) p-values that are also lower than p-values generated from random permuations (threshold 0.05)
@@ -1043,7 +1609,7 @@ out_lmm_ko <- get(load("out/out_lmm_factor_ko.Rdata"))
 * feature names are bold when FDR <0.05 for an M6 estimate (time or time:compliance interaction)
 <br>
 
-#### saliva
+### saliva
 
 ```{r  fig.width = 6, fig.height = 12}
 
@@ -1053,7 +1619,7 @@ dat_relab <- ASVtable_saliva %>%
   select(OTU,label)%>%
   dplyr::rename(x=OTU)
 
-plot <- plot_lmm_heatmap_frag_v3(exp = "Saliva microbiome: ASVs_clr_ASV", 
+plot <- plot_lmm_heatmap_frag_v3(exp = "Saliva microbiome: ASVs_clr_ASV",
                       lmm_data_time = out_lmm_1$`Minimal model`,
                       lmm_data_compliance = out_lmm_1$`Basic model with BMI`,
                       relabel = dat_relab,
@@ -1066,7 +1632,7 @@ plot <- plot_lmm_heatmap_frag_v3(exp = "Saliva microbiome: ASVs_clr_ASV",
 plot
 ```
 
-#### stool
+### stool
 
 ```{r  fig.width = 6, fig.height = 9}
 
@@ -1075,7 +1641,7 @@ dat_relab <- ASVtable_stool %>%
   select(OTU,label)%>%
   dplyr::rename(x=OTU)
 
-plot <- plot_lmm_heatmap_frag_v3(exp = "Stool microbiome: ASVs_clr_ASV", 
+plot <- plot_lmm_heatmap_frag_v3(exp = "Stool microbiome: ASVs_clr_ASV",
                       lmm_data_time = out_lmm_1$`Minimal model`,
                       lmm_data_compliance = out_lmm_1$`Basic model with BMI`,
                       relabel = dat_relab,
@@ -1088,197 +1654,7 @@ plot <- plot_lmm_heatmap_frag_v3(exp = "Stool microbiome: ASVs_clr_ASV",
 plot
 ```
 
-## Family-level
-
-### Fragmented model_v3
-
-* only features with unadjusted p-value < 0.01 for at least one estimate are shown
-* stars indicated significant (observed) p-values that are also lower than p-values generated from random permuations (threshold 0.05)
-* stars are bold when FDR < 0.05 (FDR applied across all terms in the model, per assay, more conservative approach)
-* feature names are bold when FDR <0.05 for an M6 estimate (time or time:compliance interaction)
-<br>
-
-#### saliva
-
-```{r  fig.width = 6, fig.height = 3.5}
-
-dat_relab <- ASVtable_saliva %>%
-  mutate(label = paste0(Phylum,";",Family)) %>%
-  select(Family,label)%>%
-  distinct() %>%
-  dplyr::rename(x=Family)
-
-plot <- plot_lmm_heatmap_frag_v3(exp = "Saliva microbiome: families", 
-                      lmm_data_time = out_lmm_1$`Minimal model`,
-                      lmm_data_compliance = out_lmm_1$`Basic model with BMI`,
-                      relabel = dat_relab,
-                      age_cor = F,
-                      bmi_cor = F,
-                      buccal_ic_cor = T,
-                      pval_threshold = 0.01,
-                      cluster = "cluster")
-
-plot
-
-# check model values
-check <- out_lmm_1$'Minimal model' %>% filter(x %in% c("Saliva microbiome: families_Leptotrichiaceae", "Saliva microbiome: families_Absconditabacteriales_unk1", "Saliva microbiome: families_Porphyromonadaceae", "Saliva microbiome: families_Veillonellaceae"))
-
-# check relative abundance
-check <- mean_rel_abund_visit(ASVtable_saliva, pheno_saliva, agg = "Family") %>%
-  dplyr::filter(visitId == "M0") %>%
-  dplyr::filter(tax %in% c("Leptotrichiaceae", "Absconditabacteriales_unk1", "Porphyromonadaceae", "Veillonellaceae"))
-
-
-
-```
-
-```{r main_5c, eval=F}
-
-cairo_pdf("out/pdf/5c.pdf", width = 5, height = 3.25)
-print(plot)
-dev.off()
-
-```
-
-```{r source.5c}
-plot_lmm_heatmap_frag_v3(exp = "Saliva microbiome: families", 
-                      lmm_data_time = out_lmm_1$`Minimal model`,
-                      lmm_data_compliance = out_lmm_1$`Basic model with BMI`,
-                      relabel = dat_relab,
-                      age_cor = F,
-                      bmi_cor = F,
-                      buccal_ic_cor = T,
-                      pval_threshold = 0.01,
-                      cluster = "cluster",
-                      return_data = T)$data %>%
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/5c.txt')
-```
-
-
-```{r data_examples_saliva}
-load("data/data_baseline_change.Rdata")
-
-df <- longForm(data[,,'Saliva microbiome: families'], colDataCols = c("interventionId", "subjectId", "visitId", "time", "compliance", "comprate", "mpstatrs", "age_at_consent", "bmi_at_consent", "pattern", "smoking_ever", "etohu_curr", "diet", "preg_ever", "intactcurr")) |> 
-  as.data.frame() |> 
-  dplyr::filter(interventionId != 'S' & ! visitId %in% c("M12", "M18")) |> 
-  dplyr::mutate(compliance = factor(compliance, levels = c("low", "medium", "high"))) |> 
-  dplyr::filter(!is.na(value))
-```
-
-```{r main_5d}
-ylab <- '<b>∆ Leptotrichiaceae</b><br>(saliva)'
-
-p <- paired_longitudinal_compliance(df,
-                               variable = 'Leptotrichiaceae',
-                               p = 'p.signif',
-                               ylab = ylab,
-                               nn = 4,
-                               fdr = T) 
-
-cairo_pdf(here("out/pdf/5d.pdf"),
-          width = 4, height = 2.5)
-print(p)
-dev.off()
-```
-
-```{r sourcedata.5d}
-p$data |> dplyr::select(rowname, value, visitId, subjectId, compliance)|>
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> 
-  dplyr::arrange(id) |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/5d.txt')
-```
-
-```{r main_5e}
-
-ylab <- '<b>∆ Absconditabacteriales_unk1</b><br>(saliva)'
-
-p <- paired_longitudinal_compliance(df,
-                               variable = 'Absconditabacteriales_unk1',
-                               p = 'p.signif',
-                               ylab = ylab,
-                               nn = 4,
-                               fdr = T) 
-
-cairo_pdf(here("out/pdf/5e.pdf"),
-          width = 4, height = 2.5)
-print(p)
-dev.off()
-```
-
-```{r sourcedata.5e}
-p$data |> dplyr::select(rowname, value, visitId, subjectId, compliance)|>
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::select(-subjectId) |> 
-  dplyr::arrange(id) |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/5e.txt')
-```
-
-#### stool
-
-```{r  fig.width = 6, fig.height = 3.5}
-
-dat_relab <- ASVtable_stool %>%
-  mutate(label = paste0(Phylum,";",Family)) %>%
-  select(Family,label)%>%
-  distinct() %>%
-  dplyr::rename(x=Family)
-
-plot <- plot_lmm_heatmap_frag_v3(exp = "Stool microbiome: families", 
-                      lmm_data_time = out_lmm_1$`Minimal model`,
-                      lmm_data_compliance = out_lmm_1$`Basic model with BMI`,
-                      relabel = dat_relab,
-                      age_cor = T,
-                      bmi_cor = T,
-                      buccal_ic_cor = F,
-                      pval_threshold = 0.01,
-                      cluster = "cluster")
-
-plot
-
-# check model values
-check <- out_lmm_1$'Minimal model' %>% filter(x %in% c("Stool microbiome: families_Clostridiaceae", "Stool microbiome: families_Peptostreptococcaceae"))
-
-# check relative abundance
-check <- mean_rel_abund_visit(ASVtable_stool, pheno_stool, agg = "Family") %>%
-  dplyr::filter(visitId == "M0") %>%
-  dplyr::filter(tax %in% c("Clostridiaceae", "Peptostreptococcaceae", "Akkermansiaceae"))
-
-
-```
-
-```{r main_5f, eval=F}
-
-cairo_pdf("out/pdf/5f.pdf", width = 5, height = 2)
-print(plot)
-dev.off()
-
-```
-
-```{r source.5f}
- plot_lmm_heatmap_frag_v3(exp = "Stool microbiome: families", 
-                      lmm_data_time = out_lmm_1$`Minimal model`,
-                      lmm_data_compliance = out_lmm_1$`Basic model with BMI`,
-                      relabel = dat_relab,
-                      age_cor = T,
-                      bmi_cor = T,
-                      buccal_ic_cor = F,
-                      pval_threshold = 0.01,
-                      cluster = "cluster",
-                      return_data = T)$data %>%
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/5f.txt')
-```
-
-
-## Predicted KO: major gut microbiota-derived metabolites
-
-* high compliance individuals only
-* only features with unadjusted p-value < 0.05 for at least one estimate are shown
-* stars are bold when FDR < 0.05 (FDR applied across all terms in the model)
+## Predicted KO: MCT effect
 
 ### Relative abundance data, MCT effect
 
@@ -1299,39 +1675,6 @@ p
 
 ```
 
-
-```{r fig.width = 12, fig.height = 5}
-
-df <- readRDS("out/gut_metabolites_functional_scan1.Rds") %>%
-  mutate(x = Knumber,label = paste0(x,"\n",name)) %>%
-  select(-enzyme) %>%
-  distinct()
-
-p <- scan_selection_microbfunc_heatmap_v3(exp = "Stool microbiome: KO_K",
-                                  lmm_data_time = out_lmm_ko$`Intervention (higher compliance)`,
-                                  selection=df,
-                                  pval_threshold = 0.05)
-
-p
-
-```
-
-```{r main_5g}
-
-cairo_pdf("out/pdf/5g.pdf", width = 6, height = 4.75)
-print(p)
-dev.off()
-
-```
-
-```{r source.5g}
-out <- as.data.frame(p@matrix)
-out$var <- p@row_names_param$labels
-
-out |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/5g.txt')
-```
-
 ### CLR transformed data, MCT effect
 
 ```{r fig.width = 12, fig.height = 5}
@@ -1350,6 +1693,3 @@ p <- scan_selection_microbfunc_heatmap_v2(exp = "Stool microbiome: KO_clr",
 p
 
 ```
-
-
-:::

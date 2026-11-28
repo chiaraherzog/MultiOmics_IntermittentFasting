@@ -64,13 +64,19 @@ plot_taxa_heatmap <- function(ASVtable, pheno, agg, add, abu, type, colors){
                    #pattern = mycolors4,
                    visitId = mycolors1)
   
+  # display names for the annotation tracks (data columns keep their MAE names)
+  disp <- c(interventionId = "Intervention group", compliance = "Compliance", visitId = "Visit")
+  colnames(annot) <- disp[colnames(annot)]
+  names(mycolors) <- disp[names(mycolors)]
+  
   # heatmap
   plot = pheatmap(d, 
                   annotation_col=annot,
                   annotation_colors = mycolors,
                   cluster_cols = FALSE,
                   show_colnames=FALSE,
-                  border_color = NA)
+                  border_color = NA,
+                  name = "Relative\nabundance (%)")
   
   return(plot)
 }

@@ -71,7 +71,7 @@ saveRDS(RefMet_mapped_urine, file="out/RefMet_mapped_urine.Rds")
 
 # Overview of metabolites (RefMet)
 
-```{r, eval = T}
+```{r, eval = F}
 library(here)
 RefMet_mapped_saliva <- readRDS(here("out/RefMet_mapped_saliva.Rds"))
 RefMet_mapped_saliva |> 
@@ -93,7 +93,7 @@ We can now take a look at the classes of metabolites in the samples (urine only,
 
 Overall metabolites (either shared only found in one of the samples)
 
-```{r, eval = T}
+```{r, eval = F}
 RefMet_mapped_urine |> group_by(Super.class) |> 
   summarise(n = n()) |> 
   mutate(freq = n / sum(n)) |> 

@@ -13,7 +13,7 @@ knitr::opts_chunk$set(echo = T, message = F, warning = F, eval = F)
 ```
 
 
-```{r libs, eval = T}
+```{r libs, eval = F}
 library(dplyr)
 library(broom)
 library(here)
@@ -189,7 +189,7 @@ for (x in c("overall", "compliance comparison", "I versus K", "high compliance o
 }
 ```
 
-Wilcoxon test results can be seen in Supplementary Tables [ST2](st2.qmd), [ST3](st3.qmd), [ST4](st4.qmd) and [ST5](st5.qmd) and on the data portal.
+Wilcoxon test results are reported in Supplementary Tables S2–S5, built by `2-supplementary-tables/make-supplementary-tables.R` from `out/wilcoxon-tests.Rdata`.
 
 ```{r}
 knitr::purl("helper-wilcoxon-tests.qmd",

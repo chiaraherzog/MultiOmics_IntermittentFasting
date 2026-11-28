@@ -1,5 +1,5 @@
 ---
-title: "Effect of menopause (S14)"
+title: "Menopause (Supplementary Fig. S14)"
 format:
   html:
     toc: true
@@ -8,13 +8,15 @@ format:
     code-tools: true
 ---
 
-::: {.panel-tabset}
-
 # Figures
 
-## Supplementary figure 14
+::: {.panel-tabset}
 
-![](figures-png/figure-s14.png)
+## Supplementary Figure S14
+
+![](figures-png/Figure-S14-Menopause.png)
+
+:::
 
 # Code
 
@@ -30,6 +32,7 @@ library(ggplot2)
 library(stringr)
 library(ggtext)
 library(broom)
+library(patchwork)
 library(ComplexHeatmap)
 library(MultiAssayExperiment)
 library(RColorBrewer)
@@ -48,6 +51,7 @@ source('src/comparison_plots_menopause.R')
 source('src/paired_longitudinal_menopause.R')
 source('src/plot_lmm_heatmap_fragmented_menopause.R')
 source('src/FDRcorr.R')
+source(here::here('src/anonymise_ids.R'))
 ```
 
 ```{r lmmdata, eval = F}
@@ -55,58 +59,9 @@ source('src/FDRcorr.R')
 load("out/out_lmm_factor.Rdata")
 ```
 
-## Reviewer response: July 2026
+## Supplementary Figure S14
 
-Does menopause influence BMI change?
-
-```{r}
-# set up data as for lmm
-# load in data
-load("data/data_normalized.Rdata")
-
-# extract all data in long format plus basic anno
-df <- as.data.frame(longForm(subsetByAssay(data,
-                                           "Body composition"),
-                    colData = c("age_at_consent", "interventionId", "subjectId", "visitId", "time",
-                                                 'compliance', 'comprate', 'supplement',
-                                                 'bmi_at_consent',
-                                                 'dbmi',
-                                                 'mpstatrs'))) |> 
-  dplyr::filter(!is.na(value))
-
-# remove S and any non M0-M6
-df <- df |>
-  dplyr::filter(rowname == 'bmi') |> 
-  dplyr::filter(interventionId!='S' & !visitId %in% c("M12", "M18")) |>
-  dplyr::mutate(compliance = factor(compliance, levels = c("low", 'medium', 'high')),
-                visitId = factor(visitId, levels = c("M0", "M2", "M4", "M6")))
-# check class
-class(df$visitId)
-class(df$visitIdOrdered)
-
-# remove full data
-rm(data);gc()
-
-m1 <- lmer(formula = 'value ~ time + mpstatrs + (1|subjectId)',
-           data = df,
-           REML = F)
-m1
-summary(m1)
-m1_out <- broom.mixed::tidy(m1) |> 
-  dplyr::filter(effect == 'fixed' & term == 'mpstatrsyes')
-
-m2 <- lmer(formula = 'value ~ time*compliance + mpstatrs + (1|subjectId)',
-           data = df,
-           REML = F)
-m2
-summary(m2)
-m2_out <- broom.mixed::tidy(m2) |> 
-  dplyr::filter(effect == 'fixed')
-
-```
-
-
-## Heatmap summary
+### a) Menopause sensitivity models (Models 7a and 7b): heatmap
 
 * showing any row for which (unadjusted) p-value < 0.01; FDR-corrected p values < 0.05 are shown in bold (only 2 - WID-EC and hydroxyisobutyric acid)
 * first column menopause estimate from general model
@@ -128,24 +83,257 @@ p
 ```
 
 ```{r s14a, eval = F}
-grDevices::cairo_pdf("out/pdf/s14a_menopause.pdf", width = 5, height = 3.5)
+grDevices::cairo_pdf(here::here("out/pdf/s14/s14a.pdf"), width = 5.6, height = 3.5)
 print(p)
 dev.off()
 ```
 
-```{r}
-data.frame(variable = p@row_names_param$labels,
-                  p@matrix) |> write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s14a.txt')
+```{r sourcedata.s14a}
+# Table drawn in the heatmap (rows, display group, estimates, star labels; <b> = FDR < 0.05),
+# plus the exact P values of the plotted cells (matched on the plotted Model 7a estimate)
+hm <- environment(p@matrix_param$cell_fun)$tmp
+terms <- c("mpstatrsyes", paste0("visitIdM", c(2, 4, 6), ":mpstatrsyes"))
+nm <- c("menopause", "M2xmenopause", "M4xmenopause", "M6xmenopause")
+pv <- out_lmm$`Menopause general` |>
+  dplyr::select(x, estimate_mpstatrsyes, p.value_mpstatrsyes) |>
+  dplyr::inner_join(dplyr::select(out_lmm$`Menopause interaction`, x,
+                                  dplyr::all_of(paste0("p.value_", terms[-1]))), by = "x")
+pv <- pv[match(hm$estimate_mpstatrsyes, pv$estimate_mpstatrsyes), ]
+stopifnot(!any(is.na(pv$x)))
 
+data.frame(assay = hm$assay, variable = hm$x,
+           stats::setNames(hm[paste0("estimate_", terms)], paste0("estimate_", nm)),
+           stats::setNames(pv[paste0("p.value_", terms)], paste0("P_", nm)),
+           stats::setNames(lapply(hm[paste0("p.value_", terms)], function(s) grepl("<b>", s, fixed = TRUE)),
+                           paste0("FDR_below_0.05_", nm)),
+           check.names = FALSE) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+              file = here::here('srcdata/s14a.txt'))
 ```
 
+### b) WID-EC (cervical) by menopausal status
 
-## Overall changes
+Raw data, high-compliance participants with all four visits.
+
+```{r data.raw}
+load('data/data_raw.Rdata')
+source('src/filter_if.R')
+
+df <- longForm(data, colDataCols = c('interventionId', 'subjectId', 'visitId', 'compliance', 'mpstatrs')) |>
+  as.data.frame() |>
+  filter_if()
+```
+
+```{r s14b, eval = F}
+grDevices::cairo_pdf(here::here("out/pdf/s14/s14b.pdf"), width = 3.75, height = 3)
+p <- comparison_plots_menopause(df[grepl('cervical', df$assay),],
+                           variable = 'index_EC_discovery_version_adj', nn = 4, all_months = T,
+                           ylab = 'WID-EC (cervical)', fdr = F)
+print(p)
+dev.off()
+```
+
+```{r sourcedata.s14b}
+p$data |> dplyr::select(visitId, rowname, value, mpstatrs) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s14b.txt'))
+```
+
+### c) WID-REA (cervical) by menopausal status
+
+```{r s14c, eval = F}
+grDevices::cairo_pdf(here::here("out/pdf/s14/s14c.pdf"), width = 3.75, height = 3)
+p <- comparison_plots_menopause(df[grepl('cervical', df$assay),],
+                           variable = 'relative_epithelial_age_adj', nn = 4, all_months = T,
+                           ylab = 'WID-REA (cervical)', fdr = F)
+print(p)
+dev.off()
+```
+
+```{r sourcedata.s14c}
+p$data |> dplyr::select(visitId, rowname, value, mpstatrs) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s14c.txt'))
+```
+
+### d–g) Change from baseline by menopausal status
+
+Change from baseline, high-compliance participants with all four visits. Left: paired trajectories within pre- and postmenopausal participants (Wilcoxon signed-rank test vs M0); right: pre- vs postmenopausal at each follow-up visit (Wilcoxon rank-sum test). Source data: one file per panel holding both halves (left = all rows, right = rows with `visitId` other than M0).
+
+```{r data.change}
+load('data/data_baseline_change.Rdata')
+
+df <- longForm(data, colDataCols = c('interventionId', 'subjectId', 'visitId', 'compliance', 'mpstatrs')) |>
+  as.data.frame() |>
+  filter_if()
+
+
+plotMenopauseComp <- function(df, variable, nn, title = NULL,
+                              subsetAssay = NULL){
+
+  if(!is.null(subsetAssay)){
+    df <- df[grepl(subsetAssay, df$assay),]
+  }
+
+  a <- paired_longitudinal_menopause(df, variable = variable, nn = nn, filter_high = T,
+                                   ylab = paste0("∆ ", title))
+  b <- comparison_plots_menopause(df, variable = variable, nn = nn, all_months = F,
+                                   ylab = paste0("∆ ", title),
+                                  fdr = F)
+
+  (a|b) & theme(aspect.ratio = NULL)
+}
+```
+
+### d) Immune cell proportion (buccal)
+
+```{r s14d, eval = F}
+cairo_pdf(here::here("out/pdf/s14/s14d.pdf"), width = 6, height = 2.8)
+p <- plotMenopauseComp(df, variable = 'ic', nn = 4, title = 'Immune cell proportion<br>(buccal)',
+                  subsetAssay = 'buccal')
+print(p)
+dev.off()
+```
+
+```{r sourcedata.s14d}
+p[[1]]$data |>
+  dplyr::mutate(id = anon_ids(subjectId, "s14d")) |>
+  dplyr::select(id, visitId, rowname, value, mpstatrs) |>
+  dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s14d.txt'))
+```
+
+### e) IL-17A producing T helper cells
+
+```{r s14e, eval = F}
+cairo_pdf(here::here("out/pdf/s14/s14e.pdf"), width = 6, height = 2.8)
+p <- plotMenopauseComp(df,
+                  variable = 'lymphocytes_single_cells_live_t_cells_cd4_t_cells_il17a',
+                  nn = 4,
+                  title = 'IL-17A producing<br>T helper cells', subsetAssay = "Flow cytometry: stimulated T cells")
+print(p)
+dev.off()
+```
+
+```{r sourcedata.s14e}
+p[[1]]$data |>
+  dplyr::mutate(id = anon_ids(subjectId, "s14e")) |>
+  dplyr::select(id, visitId, rowname, value, mpstatrs) |>
+  dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s14e.txt'))
+```
+
+### f) Saccharimonadaceae (saliva)
+
+```{r s14f, eval = F}
+cairo_pdf(here::here("out/pdf/s14/s14f.pdf"), width = 6, height = 2.8)
+p <- plotMenopauseComp(df, variable = 'Saccharimonadaceae', nn = 4, title = 'Saccharimonadaceae<br>(saliva)',
+                  subsetAssay = 'Saliva microbiome: families$')
+print(p)
+dev.off()
+```
+
+```{r sourcedata.s14f}
+p[[1]]$data |>
+  dplyr::mutate(id = anon_ids(subjectId, "s14f")) |>
+  dplyr::select(id, visitId, rowname, value, mpstatrs) |>
+  dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s14f.txt'))
+```
+
+### g) Butyricicoccaceae (stool)
+
+```{r s14g, eval = F}
+cairo_pdf(here::here("out/pdf/s14/s14g.pdf"), width = 6, height = 2.8)
+p <- plotMenopauseComp(df, variable = 'Butyricicoccaceae', nn = 4, title = 'Butyricicoccaceae<br>(stool)',
+                  subsetAssay = 'Stool microbiome: families$')
+print(p)
+dev.off()
+```
+
+```{r sourcedata.s14g}
+p[[1]]$data |>
+  dplyr::mutate(id = anon_ids(subjectId, "s14g")) |>
+  dplyr::select(id, visitId, rowname, value, mpstatrs) |>
+  dplyr::arrange(id, visitId) |>
+  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
+                   file = here::here('srcdata/s14g.txt'))
+```
+
+# Other analyses (not in the figures)
+
+## Menopause influence on intervention changes: exploration
+
+Uses `df` (change from baseline) and `plotMenopauseComp()` from the S14d–g section above.
 
 ```{r}
-df <- out_lmm$`Menopause general` |> 
-  dplyr::filter(!grepl("ASV|families_clr", x)) |> 
+df2 <- out_lmm$`Menopause interaction`
+hist(df2$`p.value_visitIdM6:mpstatrsyes`)
+
+df2 <- df2 |>
+  dplyr::filter(!grepl("ASV", x)) |>
+  dplyr::mutate(padj = p.adjust(`p.value_visitIdM6:mpstatrsyes`)) |>
+  dplyr::filter(`p.value_visitIdM6:mpstatrsyes` < 0.1)
+
+plotMenopauseComp(df,
+                  variable = 'X2.Hydroxyisobutyrate',
+                  nn = 4,
+                  title = '2-Hydroxyisobutyrate<br>(urine)', subsetAssay = "Urine nuclear magnetic resonance: normalized")
+
+# plotMenopauseComp(df, variable = 'ic', nn = 4, title = 'buccal ic',
+#                   subsetAssay = 'buccal')
+#
+# plotMenopauseComp(df, variable = 'index_BC_discovery_version_adj', nn = 4, title = 'WID-BC (cervical)',
+#                   subsetAssay = 'cervical')
+#
+# plotMenopauseComp(df, variable = 'index_OC_discovery_version_adj', nn = 4, title = 'WID-OC (cervical)',
+#                   subsetAssay = 'cervical')
+#
+# plotMenopauseComp(df, variable = 'index_CIN_adj', nn = 4, title = 'WID-CIN (cervical)',
+#                   subsetAssay = 'cervical')
+#
+# plotMenopauseComp(df, variable = 'ck', nn = 2, title = 'Creatinine kinase')
+# plotMenopauseComp(df, variable = 'pwv', nn = 2, title = 'Pulse wave velocity')
+#
+#
+# plotMenopauseComp(df, variable = 'lymphocytes_single_cells_live_t_cells', nn = 4, title = 'T cells')
+# # plotMenopauseComp(df, variable = 'lymphocytes_single_cells_live_t_cells_cd4_t_cells_em', nn = 4, title = 'Tem CD4 cells')
+#
+#
+# plotMenopauseComp(df, variable = 'Taurine', nn = 4, title = 'Taurine (saliva)',
+#                   subsetAssay = 'Saliva nuclear magnetic resonance: normalized')
+#
+# plotMenopauseComp(df, variable = 'Butyricicoccaceae', nn = 4, title = 'Butyricicoccaceae (stool)',
+#                   subsetAssay = 'Stool')
+# plotMenopauseComp(df, variable = 'Christensenellaceae', nn = 4, title = 'Christensenellaceae (stool)',
+#                   subsetAssay = 'Stool')
+# plotMenopauseComp(df, variable = 'Bifidobacteriaceae', nn = 4, title = 'Bifidobacteriaceae (stool)',
+#                   subsetAssay = 'Stool')
+# # plotMenopauseComp(df, variable = 'Rikenellaceae', nn = 4, title = 'Rikenellaceae (stool)',
+# #                   subsetAssay = 'Stool')
+#
+# plotMenopauseComp(df, variable = 'Saccharimonadaceae', nn = 4, title = 'Saccharimonadaceae (saliva)',
+#                   subsetAssay = 'Saliva')
+# # plotMenopauseComp(df, variable = 'Candidatus_Nanosynbacteraceae', nn = 4, title = 'Candidatus_Nanosynbacteraceae (saliva)',
+# #                   subsetAssay = 'Saliva')
+# plotMenopauseComp(df, variable = 'Peptococcaceae', nn = 4, title = 'Peptococcaceae (saliva)',
+#                   subsetAssay = 'Saliva')
+# plotMenopauseComp(df, variable = 'Christensenellaceae', nn = 4, title = 'Christensenellaceae (stool)',
+#                   subsetAssay = 'Stool')
+#
+#
+# plotMenopauseComp(df, variable = 'ck', nn = 2, title = 'Creatinine kinase')
+# plotMenopauseComp(df, variable = 'pwv', nn = 2, title = 'Pulse wave velocity')
+```
+
+## Overall changes: exploration
+
+```{r}
+df <- out_lmm$`Menopause general` |>
+  dplyr::filter(!grepl("ASV|families_clr", x)) |>
   dplyr::arrange(p.value_mpstatrsyes)
 
 hist(df$p.value_mpstatrsyes)
@@ -159,8 +347,8 @@ Some examples:
 load('data/data_raw.Rdata')
 source('src/filter_if.R')
 
-df <- longForm(data, colDataCols = c('interventionId', 'subjectId', 'visitId', 'compliance', 'mpstatrs')) |> 
-  as.data.frame() |> 
+df <- longForm(data, colDataCols = c('interventionId', 'subjectId', 'visitId', 'compliance', 'mpstatrs')) |>
+  as.data.frame() |>
   filter_if()
 
 b <- comparison_plots_menopause(df[grepl('cervical', df$assay),],
@@ -196,172 +384,20 @@ comparison_plots_menopause(df, variable = 'imt_mean', nn = 2, all_months = T,
                            ylab = 'intima media thickness')
 ```
 
+## Reviewer response: July 2026
 
-```{r s14b-c, eval = F}
-grDevices::cairo_pdf("out/pdf/s14b_menopause.pdf", width = 3.75, height = 3)
-p <- comparison_plots_menopause(df[grepl('cervical', df$assay),],
-                           variable = 'index_EC_discovery_version_adj', nn = 4, all_months = T,
-                           ylab = 'WID-EC (cervical)', fdr = F)
-print(p)
-dev.off()
-p$data |> dplyr::select(visitId, rowname, value, mpstatrs) |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s14b.txt')
+Does menopause influence BMI change?
 
-grDevices::cairo_pdf("out/pdf/s14c_menopause.pdf", width = 3.75, height = 3)
-p <- comparison_plots_menopause(df[grepl('cervical', df$assay),],
-                           variable = 'relative_epithelial_age_adj', nn = 4, all_months = T,
-                           ylab = 'WID-REA (cervical)', fdr = F)
-print(p)
-dev.off()
-p$data |> dplyr::select(visitId, rowname, value, mpstatrs) |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s14c.txt')
-```
-
-
-## Menopause influence on intervention changes
-
-Some exploration:
+BMI is one of the features covered by the manuscript's numbered menopause models (Models 7a and 7b; "Menopause general" and "Menopause interaction" in `summary_lmm_v2.R`), so we report those estimates rather than fitting a bespoke model.
 
 ```{r}
-df2 <- out_lmm$`Menopause interaction`
-hist(df2$`p.value_visitIdM6:mpstatrsyes`)
+# Model 7a (menopause model): menopause main effect on BMI
+out_lmm$`Menopause general` |>
+  dplyr::filter(x == 'Body composition_bmi') |>
+  dplyr::select(x, dplyr::contains('mpstatrsyes'))
 
-df2 <- df2 |> 
-  dplyr::filter(!grepl("ASV", x)) |> 
-  dplyr::mutate(padj = p.adjust(`p.value_visitIdM6:mpstatrsyes`)) |> 
-  dplyr::filter(`p.value_visitIdM6:mpstatrsyes` < 0.1)
-
-load('data/data_baseline_change.Rdata')
-
-df <- longForm(data, colDataCols = c('interventionId', 'subjectId', 'visitId', 'compliance', 'mpstatrs')) |> 
-  as.data.frame() |> 
-  filter_if()
-
-
-plotMenopauseComp <- function(df, variable, nn, title = NULL,
-                              subsetAssay = NULL){
-  
-  if(!is.null(subsetAssay)){
-    df <- df[grepl(subsetAssay, df$assay),]
-  }
-  
-  a <- paired_longitudinal_menopause(df, variable = variable, nn = nn, filter_high = T,
-                                   ylab = title)
-  b <- comparison_plots_menopause(df, variable = variable, nn = nn, all_months = F,
-                                   ylab = paste0("∆ ", title),
-                                  fdr = F)
-  
-  (a|b) & theme(aspect.ratio = NULL)
-}
-
-
-plotMenopauseComp(df,
-                  variable = 'X2.Hydroxyisobutyrate',
-                  nn = 4,
-                  title = '2-Hydroxyisobutyrate<br>(urine)', subsetAssay = "Urine nuclear magnetic resonance: normalized")
-
-# plotMenopauseComp(df, variable = 'ic', nn = 4, title = 'buccal ic',
-#                   subsetAssay = 'buccal')
-# 
-# plotMenopauseComp(df, variable = 'index_BC_discovery_version_adj', nn = 4, title = 'WID-BC (cervical)',
-#                   subsetAssay = 'cervical')
-# 
-# plotMenopauseComp(df, variable = 'index_OC_discovery_version_adj', nn = 4, title = 'WID-OC (cervical)',
-#                   subsetAssay = 'cervical')
-# 
-# plotMenopauseComp(df, variable = 'index_CIN_adj', nn = 4, title = 'WID-CIN (cervical)',
-#                   subsetAssay = 'cervical')
-# 
-# plotMenopauseComp(df, variable = 'ck', nn = 2, title = 'Creatinine kinase')
-# plotMenopauseComp(df, variable = 'pwv', nn = 2, title = 'Pulse wave velocity')
-# 
-# 
-# plotMenopauseComp(df, variable = 'lymphocytes_single_cells_live_t_cells', nn = 4, title = 'T cells')
-# # plotMenopauseComp(df, variable = 'lymphocytes_single_cells_live_t_cells_cd4_t_cells_em', nn = 4, title = 'Tem CD4 cells')
-# 
-# 
-# plotMenopauseComp(df, variable = 'Taurine', nn = 4, title = 'Taurine (saliva)',
-#                   subsetAssay = 'Saliva nuclear magnetic resonance: normalized')
-# 
-# plotMenopauseComp(df, variable = 'Butyricicoccaceae', nn = 4, title = 'Butyricicoccaceae (stool)',
-#                   subsetAssay = 'Stool')
-# plotMenopauseComp(df, variable = 'Christensenellaceae', nn = 4, title = 'Christensenellaceae (stool)',
-#                   subsetAssay = 'Stool')
-# plotMenopauseComp(df, variable = 'Bifidobacteriaceae', nn = 4, title = 'Bifidobacteriaceae (stool)',
-#                   subsetAssay = 'Stool')
-# # plotMenopauseComp(df, variable = 'Rikenellaceae', nn = 4, title = 'Rikenellaceae (stool)',
-# #                   subsetAssay = 'Stool')
-# 
-# plotMenopauseComp(df, variable = 'Saccharimonadaceae', nn = 4, title = 'Saccharimonadaceae (saliva)',
-#                   subsetAssay = 'Saliva')
-# # plotMenopauseComp(df, variable = 'Candidatus_Nanosynbacteraceae', nn = 4, title = 'Candidatus_Nanosynbacteraceae (saliva)',
-# #                   subsetAssay = 'Saliva')
-# plotMenopauseComp(df, variable = 'Peptococcaceae', nn = 4, title = 'Peptococcaceae (saliva)',
-#                   subsetAssay = 'Saliva')
-# plotMenopauseComp(df, variable = 'Christensenellaceae', nn = 4, title = 'Christensenellaceae (stool)',
-#                   subsetAssay = 'Stool')
-# 
-# 
-# plotMenopauseComp(df, variable = 'ck', nn = 2, title = 'Creatinine kinase')
-# plotMenopauseComp(df, variable = 'pwv', nn = 2, title = 'Pulse wave velocity')
+# Model 7b (menopause interaction model): visit x menopause interactions for BMI
+out_lmm$`Menopause interaction` |>
+  dplyr::filter(x == 'Body composition_bmi') |>
+  dplyr::select(x, dplyr::contains('mpstatrs'))
 ```
-
-```{r s14d-g, eval = F}
-
-cairo_pdf("out/pdf/s14d_menopause.pdf", width = 6, height = 2.8)
-p <- plotMenopauseComp(df, variable = 'ic', nn = 4, title = 'buccal ic',
-                  subsetAssay = 'buccal')
-print(p)
-dev.off()
-
-p$data |> dplyr::select(visitId, rowname, value, mpstatrs, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId) |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s14d.txt')
-
-
-cairo_pdf("out/pdf/s14e_menopause.pdf", width = 6, height = 2.8)
-p <- plotMenopauseComp(df,
-                  variable = 'lymphocytes_single_cells_live_t_cells_cd4_t_cells_il17a',
-                  nn = 4,
-                  title = 'IL-17A producting Th cells<br>', subsetAssay = "Flow cytometry: stimulated T cells")
-print(p)
-dev.off()
-
-p$data |> dplyr::select(visitId, rowname, value, mpstatrs, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId) |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s14e.txt')
-
-
-
-cairo_pdf("out/pdf/s14f_menopause.pdf", width = 6, height = 2.8)
-p <- plotMenopauseComp(df, variable = 'Saccharimonadaceae', nn = 4, title = 'Saccharimonadaceae<br>(saliva)',
-                  subsetAssay = 'Saliva microbiome: families$')
-print(p)
-dev.off()
-p$data |> dplyr::select(visitId, rowname, value, mpstatrs, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId) |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s14f.txt')
-
-cairo_pdf("out/pdf/s14g_menopause.pdf", width = 6, height = 2.8)
-p <- plotMenopauseComp(df, variable = 'Butyricicoccaceae', nn = 4, title = 'Butyricicoccaceae<br>(stool)',
-                  subsetAssay = 'Stool microbiome: families$')
-print(p)
-dev.off()
-p$data |> dplyr::select(visitId, rowname, value, mpstatrs, subjectId) |> 
-  dplyr::mutate(id = match(subjectId, sample(unique(subjectId)))) |>
-  dplyr::arrange(id) |> dplyr::select(-subjectId) |> 
-  write.table(quote = F, sep = "\t", row.names = F, col.names = T,
-                   file = 'srcdata/s14g.txt')
-
-```
-
-:::
-

@@ -6,6 +6,10 @@
 #' @param relabel_assay (optional). Set to TRUE if you would like to rename the assay. Assay names should be provided in the relabel parameter, under column name 'assay2'
 #' @param colour_assays (optional) if not NULL, list of default colours will be used for assays. This only works for clinical variables so far.
 #' @param methyl_sub default to NULL; filter for methylation data of one tissue only (cervical, buccal, or blood)
+#' @param fdr_time,fdr_comp (optional) data frames with key `x` (matching lmm_data_* x) and FDR-adjusted
+#'   p.value_* columns computed on the FULL data layer (see src/layerFDR.R). Cells with FDR < 0.05 are bold.
+#'   Stars are drawn from the p values in lmm_data_*; pass permutation-filtered p values
+#'   (src/getPermutationComparisonPval.R) so that non-bold (grey) stars mean "robust to permutation".
 #' @return ComplexHeatmap object
 
 
@@ -19,29 +23,44 @@ plot_lmm_heatmap_v5 <- function(lmm_data_time,
                                 filter_relabel = T,
                                 colour_assays = NULL,
                                 relabel_assay = NULL,
-                                methyl_sub = NULL){
+                                methyl_sub = NULL,
+                                fdr_time = NULL,
+                                fdr_comp = NULL){
   
   if(!require("gtools")){
     install.packages("gtools")
   }
   
   tmp1 <- lmm_data_time |> 
-    dplyr::select(!contains(c("std.", "age_at_consent", "bmi_at_consent"))) |>
-    # set pval
-    dplyr::mutate(across(contains("p.value"), ~ ifelse(is.na(.), " ", gtools::stars.pval(.)))) |> 
-    dplyr::mutate(across(contains("p.value"), ~ gsub("[.]", " ", .)))
+    dplyr::ungroup() |> 
+    dplyr::select(!contains(c("std.", "age_at_consent", "bmi_at_consent")))
   
   tmp2 <- lmm_data_compliance |> 
+    dplyr::ungroup() |> 
     dplyr::select(!contains(c("std", "compliancemedium", "bmi_at_consent", 
                               "age_at_consent", "estimate_compliancehigh", "p.value_compliancehigh"))) |> 
-    dplyr::select(!ends_with(c("visitIdM2", "visitIdM4", "visitIdM6"))) |> 
-    
-    # set pval
-    dplyr::mutate(across(contains("p.value"), ~ ifelse(is.na(.), " ", gtools::stars.pval(.)))) |> 
-    dplyr::mutate(across(contains("p.value"), ~ gsub("[.]", " ", .)))
+    dplyr::select(!ends_with(c("visitIdM2", "visitIdM4", "visitIdM6")))
   
   tmp <- tmp1 |> 
     dplyr::left_join(tmp2)
+  
+  # set pval: stars from (permutation-filtered) raw P; bold if FDR < 0.05 within the full data layer
+  fdr <- NULL
+  if(!is.null(fdr_time)) fdr <- fdr_time[, c("x", grep("^p\\.value_visitId(M2|M4|M6)$", colnames(fdr_time), value = TRUE))]
+  if(!is.null(fdr_comp)) {
+    fdr_c <- fdr_comp[, c("x", grep("^p\\.value_visitId.*:compliancehigh$", colnames(fdr_comp), value = TRUE))]
+    fdr <- if(is.null(fdr)) fdr_c else dplyr::full_join(fdr, fdr_c, by = "x")
+  }
+  fdr_m <- if(!is.null(fdr)) fdr[match(tmp$x, fdr$x), , drop = FALSE] else NULL
+  
+  for (col in grep("^p\\.value", colnames(tmp), value = TRUE)) {
+    stars <- ifelse(is.na(tmp[[col]]), " ", gsub("[.]", " ", gtools::stars.pval(tmp[[col]])))
+    if(!is.null(fdr_m) && col %in% colnames(fdr_m)) {
+      stars <- ifelse(!is.na(fdr_m[[col]]) & fdr_m[[col]] < 0.05 & trimws(stars) != "",
+                      paste0("<b>", stars, "</b>"), stars)
+    }
+    tmp[[col]] <- stars
+  }
   
   # condition: if assay name in x, need to split it for relabelling to work
   if(any(grepl("Composite|Functional|Blood haemogram|Flow cytometry|Body composition", tmp$x))){
@@ -141,11 +160,16 @@ plot_lmm_heatmap_v5 <- function(lmm_data_time,
     
     # Annotation
     cell_fun = function(j, i, x, y, width, height, fill) {
-      grid.text(as.matrix(tmp[, ind_p])[i, j],
-                x,
-                y,
-                gp = gpar(fontsize = 7),
-                just = "centre")
+      full_text <- as.matrix(tmp[, ind_p])[i, j]
+      if (grepl("<b>", full_text)) {
+        grid.text(gsub("<b>|</b>", "", full_text), x, y,
+                  gp = gpar(fontsize = 7, fontface = "bold", fontfamily = "Arial Black"),
+                  just = "centre")
+      } else {
+        grid.text(full_text, x, y,
+                  gp = gpar(fontsize = 7, fontface = "plain", col = 'grey20'),
+                  just = "centre")
+      }
     },
     
     # Colours
@@ -170,8 +194,10 @@ plot_lmm_heatmap_v5 <- function(lmm_data_time,
     border = T
   )
   
+  # source data: stars only (bold markup stripped)
   full_df <- cbind(tmp$x,
-                   tmp[,ind_est], tmp[,ind_p])
+                   tmp[,ind_est],
+                   dplyr::mutate(tmp[,ind_p], dplyr::across(dplyr::everything(), ~ gsub("<b>|</b>", "", .x))))
   
   out <- list(val = tmp[,ind_est],
               pval = tmp[,ind_p],

@@ -40,6 +40,11 @@ plot_lmm_heatmap_IvK_v2 <- function(lmm_data_int,
   # Check for and install required packages
   if(!require("gtools")) install.packages("gtools")
   
+  # Step 0: FDR within the full data layer, on the unfiltered input (before relabelling,
+  # top-n selection or permutation filtering), so bold matches the Supplementary Tables #----
+  source(here::here("src/layerFDR.R"))
+  fdr_keys <- layerFDR(lmm_data_int)
+  
   # Step 1: Filter relevant data frames and p-values, and apply permutation filtering if applicable #----
   tmp <- lmm_data_int |> 
     dplyr::select(!contains(c("std.", "age_at_consent", "bmi_at_consent", "compliancemedium",
@@ -56,6 +61,8 @@ plot_lmm_heatmap_IvK_v2 <- function(lmm_data_int,
   }
   
   tmp <- tmp |> 
+    dplyr::ungroup() |> 
+    dplyr::mutate(.key = x) |>   # original key, used to look up full-layer FDR
     dplyr::mutate(x = gsub("_clr_","_",x)) %>%
     tidyr::separate(x, into = c('assay', "x"), sep = "_", extra = 'merge')
   
@@ -72,8 +79,8 @@ plot_lmm_heatmap_IvK_v2 <- function(lmm_data_int,
   }
   
   # Step 3: Apply FDR correction, filter out only significant p-values based on p-value threshold, keeping only top n features within each assay, replace p-values by stars and bold significant p-values  #----
-  source(here::here("src/FDRcorr.R"))
-  tmpfdr <- FDRcorr(tmp, append = FALSE)
+  tmpfdr <- fdr_keys[match(tmp$.key, fdr_keys$x), , drop = FALSE]
+  tmp <- tmp |> dplyr::select(-.key)
   
   keep = tmp %>%
     dplyr::filter_at(vars(contains("p.value")), any_vars(. < pval_threshold)) |> 
@@ -101,10 +108,11 @@ plot_lmm_heatmap_IvK_v2 <- function(lmm_data_int,
   }
   
   for (col in p_value_columns) {
+    stars <- custom_stars_pval(tmp[[col]])  # raw P < 0.05 (and permutation P < 0.05 if filtered)
     tmp[[col]] <- ifelse(is.na(tmpfdr[[col]]), "",
-                         ifelse(tmpfdr[[col]] < 0.05,
-                                paste0("<b>", custom_stars_pval(tmp[[col]]), "</b>"), 
-                                custom_stars_pval(tmp[[col]])))
+                         ifelse(tmpfdr[[col]] < 0.05 & stars != "",
+                                paste0("<b>", stars, "</b>"), 
+                                stars))
   }
   
   tmp = tmp %>% dplyr::filter(x2 %in% keep)

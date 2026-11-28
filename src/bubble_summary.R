@@ -13,16 +13,20 @@ bubble_summary <- function(lmmdat, t_test, vars){
     tidyr::separate(x, into = c("assay", "Feature"), sep = "_", extra = "merge") |> 
     dplyr::inner_join(vars, by = c('assay' = 'assay',
                                    'Feature' = 'x'))|> 
-    dplyr::mutate(assay = case_when(((assay == "Blood haemogram") | assay2 == 'Blood test') ~ 'Routine bloods',
-                                    (grepl('methylation', assay) & grepl('cervical', assay)) ~ 'Cervical methylation',
-                                    (grepl('methylation', assay) & grepl('buccal', assay)) ~ 'Buccal methylation',
-                                    (grepl('methylation', assay) & grepl('blood', assay)) ~ 'Blood methylation',
+    # Atlas subassay labels: haemogram/blood test kept separate; scfat/vifat fall
+    # under assay2 "Body weight and composition" as in the atlas dictionary
+    dplyr::mutate(assay = case_when((grepl('methylation', assay) & grepl('cervical', assay)) ~ 'Cervical methylation biomarkers',
+                                    (grepl('methylation', assay) & grepl('buccal', assay)) ~ 'Buccal methylation biomarkers',
+                                    (grepl('methylation', assay) & grepl('blood', assay)) ~ 'Blood methylation biomarkers',
                                     grepl("Skin", assay) ~ "Skin histology and TEWL",
-                                    grepl("vifat|scfat", Feature) ~ "Subcutaneous and visceral fat",
                                     !is.na(assay2) ~ assay2,
                                     TRUE ~ assay)) |> 
-    dplyr::select(assay, Feature, contains("p.value_visitId")) |> 
-    dplyr::mutate(assay = gsub(": families", "", assay)) |> 
+    dplyr::select(assay, Feature, contains("p.value_visitId")) |>
+    # Display labels (atlas subassay terminology); data keys stay Stool/Saliva
+    dplyr::mutate(assay = dplyr::case_when(assay == "Saliva microbiome: families" ~ "Oral microbiome: families",
+                                           assay == "Stool microbiome: families" ~ "Gut microbiome: families",
+                                           assay == "Immune age: general" ~ "Immune age",
+                                           TRUE ~ assay)) |>
     dplyr::filter(!grepl("ASVs|metabolome", assay))
   
   dat_m <- t_test |> 
@@ -39,9 +43,12 @@ bubble_summary <- function(lmmdat, t_test, vars){
     pivot_longer(starts_with("p.value_visitIdM"), names_to = "visitId", values_to = "p.value") |> 
     mutate(significant = ifelse(p.value < 0.05, 1, 0)) |> 
     group_by(assay, visitId) |> 
+    # features not measured at a visit (e.g. M0/M6-only) have NA p values: leave them
+    # out of both numerator and denominator
     summarise(
-      num_significant = sum(significant),
-      proportion_significant = sum(significant) / n()) |> 
+      num_significant = sum(significant, na.rm = TRUE),
+      n_tested = sum(!is.na(p.value)),
+      proportion_significant = ifelse(n_tested > 0, num_significant / n_tested, NA_real_)) |> 
     ungroup()
   dat$visitId <- gsub("p.value_visitId","",dat$visitId)
   
